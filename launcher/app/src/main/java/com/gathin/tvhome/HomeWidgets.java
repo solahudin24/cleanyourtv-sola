@@ -668,6 +668,13 @@ final class HomeWidgets {
         long triedAt = prefs.getLong(PREF_TRIED_AT, 0);
         List<Match> cached = ours ? cachedMatches() : Collections.<Match>emptyList();
         boolean fotmob = !FootballSource.GEMINI.equals(source);
+        // Fixtures saved by an older version carry no FotMob status (and may hold a score from mid-match):
+        // fetch them again once, at once, whatever their age.
+        if (fotmob && !cached.isEmpty()) {
+            boolean anyStatus = false;
+            for (Match m : cached) anyStatus |= m.hasStatus;
+            if (!anyStatus) fetchedAt = 0;
+        }
         // FotMob says a match is in play, or its kick-off has passed and FotMob has not yet said it started.
         boolean inPlay = false;
         if (fotmob) {
