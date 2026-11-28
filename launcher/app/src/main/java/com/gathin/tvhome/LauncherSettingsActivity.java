@@ -304,7 +304,7 @@ public final class LauncherSettingsActivity extends Activity {
         TextView shade = findViewById(R.id.widgetShadeChoice);
         Runnable labels = () -> {
             int i = WidgetStyle.index(choices.getString(WidgetStyle.PREF_STYLE, WidgetStyle.BLUR));
-            style.setText("Gaya kartu: " + WidgetStyle.STYLE_NAMES[i]);
+            style.setText("Tampilan kaca: " + WidgetStyle.STYLE_NAMES[i]);
             shade.setText("Ketebalan latar: " + WidgetStyle.SHADE_NAMES[Math.max(0, Math.min(2,
                     choices.getInt(WidgetStyle.PREF_SHADE, 1)))]);
         };
@@ -318,9 +318,9 @@ public final class LauncherSettingsActivity extends Activity {
             choices.edit().putInt(WidgetStyle.PREF_SHADE, (choices.getInt(WidgetStyle.PREF_SHADE, 1) + 1) % 3).apply();
             labels.run();
         });
-        cardSwitch(R.id.showPrayerChoice, HomeWidgets.PREF_SHOW_PRAYER, "Kartu jadwal sholat");
+        cardSwitch(R.id.showPrayerChoice, HomeWidgets.PREF_SHOW_PRAYER, "Kartu sholat");
         cardSwitch(R.id.calendarChoice, HomeWidgets.PREF_SHOW_CALENDAR, "Kartu kalender");
-        cardSwitch(R.id.showFootballChoice, HomeWidgets.PREF_SHOW_FOOTBALL, "Kartu jadwal bola");
+        cardSwitch(R.id.showFootballChoice, HomeWidgets.PREF_SHOW_FOOTBALL, "Kartu bola");
 
         TextView stretch = findViewById(R.id.widgetStretchChoice);
         TextView align = findViewById(R.id.widgetAlignChoice);
@@ -347,8 +347,8 @@ public final class LauncherSettingsActivity extends Activity {
         TextView prayerSkin = findViewById(R.id.prayerSkinChoice);
         TextView ballSkin = findViewById(R.id.ballSkinChoice);
         Runnable skinLabels = () -> {
-            prayerSkin.setText("Gaya kartu sholat: " + HomeWidgets.PRAYER_SKINS[HomeWidgets.prayerSkinOf(choices)]);
-            ballSkin.setText("Gaya kartu bola: " + HomeWidgets.BALL_SKINS[HomeWidgets.ballSkinOf(choices)]);
+            prayerSkin.setText("Tampilan: " + HomeWidgets.PRAYER_SKINS[HomeWidgets.prayerSkinOf(choices)]);
+            ballSkin.setText("Tampilan: " + HomeWidgets.BALL_SKINS[HomeWidgets.ballSkinOf(choices)]);
         };
         skinLabels.run();
         TextView sameHeight = findViewById(R.id.sameHeightChoice);
@@ -548,14 +548,14 @@ public final class LauncherSettingsActivity extends Activity {
     /** Each group in the list is a row that opens and closes the rows under it; what was open is remembered. */
     private void setUpSections() {
         SharedPreferences ui = getSharedPreferences("settings_ui", MODE_PRIVATE);
-        int[] heads = {R.id.headTampilan, R.id.headWidget, R.id.headSholat, R.id.headAdzan, R.id.headBola};
-        int[] bodies = {R.id.bodyTampilan, R.id.bodyWidget, R.id.bodySholat, R.id.bodyAdzan, R.id.bodyBola};
-        String[] titles = {"Tampilan", "Widget Home", "Jadwal sholat", "Pengingat adzan", "Jadwal bola"};
+        int[] heads = {R.id.headTampilan, R.id.headSholat, R.id.headAdzan, R.id.headBola, R.id.headTata};
+        int[] bodies = {R.id.bodyTampilan, R.id.bodySholat, R.id.bodyAdzan, R.id.bodyBola, R.id.bodyTata};
+        String[] titles = {"Tampilan", "Kartu sholat", "Pengingat adzan", "Kartu bola", "Tata letak kartu"};
         for (int i = 0; i < heads.length; i++) {
             TextView head = findViewById(heads[i]);
             View body = findViewById(bodies[i]);
             String title = titles[i];
-            String key = "open_" + i;
+            String key = "open_" + title;
             Runnable apply = () -> {
                 boolean open = ui.getBoolean(key, false);
                 body.setVisibility(open ? View.VISIBLE : View.GONE);

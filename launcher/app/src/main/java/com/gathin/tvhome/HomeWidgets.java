@@ -830,12 +830,12 @@ final class HomeWidgets {
 
     // ---- skins ------------------------------------------------------------------------------------
 
-    /** Launcher settings → Widget Home: the look of the prayer card (0 Klasik, 1 Hitung mundur besar, 2 Bilah progres). */
+    /** Launcher settings → Widget Home: the look of the prayer card (0 Daftar waktu, 1 Jam besar, 2 Ringkas). */
     static final String PREF_PRAYER_SKIN = "widget_prayer_skin";
-    /** The look of the football card (0 Klasik, 1 Lengkap). */
+    /** The look of the football card (0 Ringkas, 1 Lengkap). */
     static final String PREF_BALL_SKIN = "widget_ball_skin";
-    static final String[] PRAYER_SKINS = {"Klasik", "Hitung mundur besar", "Bilah progres"};
-    static final String[] BALL_SKINS = {"Klasik", "Lengkap"};
+    static final String[] PRAYER_SKINS = {"Daftar waktu", "Jam besar", "Ringkas"};
+    static final String[] BALL_SKINS = {"Ringkas", "Lengkap"};
     private static final int ROW_DP = 140, BAR_DP = 155, BIG_DP = 175, FULL_DP = 190;
     /** Launcher settings → Widget Home: every card as tall as the tallest (on), or each its own height. */
     static final String PREF_SAME_HEIGHT = "widget_same_height";
