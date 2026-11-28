@@ -58,6 +58,13 @@
         <item name="android:textAllCaps">true</item>
     </style>
 
+    <!-- A section title in Launcher settings: a row that opens and closes the rows under it. -->
+    <style name="SettingsSection" parent="SettingsRow">
+        <item name="android:layout_marginTop">14dp</item>
+        <item name="android:textColor">#FF7FE0A0</item>
+        <item name="android:textStyle">bold</item>
+    </style>
+
     <style name="SettingsColumnChoice" parent="SettingsRow">
         <item name="android:layout_width">0dp</item>
         <item name="android:layout_weight">1</item>

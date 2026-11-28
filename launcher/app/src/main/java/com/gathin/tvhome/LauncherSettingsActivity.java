@@ -190,6 +190,7 @@ public final class LauncherSettingsActivity extends Activity {
         });
         findViewById(R.id.tvSettingsChoice).setOnClickListener(v ->
                 open(SystemSettings.intent(this, Settings.ACTION_SETTINGS)));
+        setUpSections();
         refresh();
         if (config.launcherSettingsButton) reorderChoice.requestFocus();
         else columnChoices[Math.max(0, Math.min(columns - 4, 3))].requestFocus();
@@ -466,17 +467,51 @@ public final class LauncherSettingsActivity extends Activity {
     private final TextView[] adzanPrayers = new TextView[5];
 
 
-    /** Koreksi waktu: left/right on a row moves that prayer by a minute, OK puts it back to 0. */
+    /** One row for the five corrections; it opens a pop-up where each prayer has its own line. */
     private void setUpPrayerOffsets() {
-        int[] ids = {R.id.prayerOffsetSubuh, R.id.prayerOffsetDzuhur, R.id.prayerOffsetAshar,
-                R.id.prayerOffsetMaghrib, R.id.prayerOffsetIsya};
-        for (int i = 0; i < ids.length; i++) {
+        TextView row = findViewById(R.id.prayerOffsetsChoice);
+        Runnable summary = () -> row.setText("Koreksi waktu: " + offsetsSummary());
+        summary.run();
+        row.setOnClickListener(v -> showOffsetsDialog(summary));
+    }
+
+    /** "semua 0 menit", or just the prayers that are moved: "Subuh +8, Isya -2". */
+    private String offsetsSummary() {
+        StringBuilder out = new StringBuilder();
+        for (int i = 0; i < PrayerTimes.PRAYERS.length; i++) {
+            int v = PrayerTimes.offset(choices, i);
+            if (v == 0) continue;
+            if (out.length() > 0) out.append(", ");
+            out.append(PrayerTimes.NAMES[PrayerTimes.PRAYERS[i]]).append(' ').append(v > 0 ? "+" : "").append(v);
+        }
+        return out.length() == 0 ? "semua 0 menit" : out.toString();
+    }
+
+    /** Koreksi waktu: left/right on a line moves that prayer by a minute, OK puts it back to 0. */
+    private void showOffsetsDialog(Runnable onClose) {
+        float d = getResources().getDisplayMetrics().density;
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setPadding((int) (20 * d), (int) (8 * d), (int) (20 * d), 0);
+        TextView first = null;
+        for (int i = 0; i < PrayerTimes.PRAYERS.length; i++) {
             final int index = i;
-            TextView row = findViewById(ids[i]);
+            TextView row = new TextView(this);
+            row.setBackgroundResource(R.drawable.settings_choice_bg);
+            row.setTextColor(0xFFFFFFFF);
+            row.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 18);
+            row.setGravity(android.view.Gravity.CENTER_VERTICAL);
+            row.setPadding((int) (18 * d), 0, (int) (18 * d), 0);
+            row.setFocusable(true);
+            row.setClickable(true);
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT, (int) (52 * d));
+            lp.topMargin = (int) (8 * d);
+            box.addView(row, lp);
             String name = PrayerTimes.NAMES[PrayerTimes.PRAYERS[i]];
             Runnable label = () -> {
                 int v = PrayerTimes.offset(choices, index);
-                row.setText("Koreksi " + name + ": " + (v > 0 ? "+" : "") + v + " menit   \u25C0 \u25B6");
+                row.setText(name + ": " + (v > 0 ? "+" : "") + v + " menit   \u25C0 \u25B6");
             };
             label.run();
             row.setOnKeyListener((v, keyCode, event) -> {
@@ -496,6 +531,40 @@ public final class LauncherSettingsActivity extends Activity {
                 choices.edit().putInt(PrayerTimes.OFFSET_KEYS[index], 0).apply();
                 label.run();
                 Adzan.schedule(this);
+            });
+            if (first == null) first = row;
+        }
+        AlertDialog dialog = new AlertDialog.Builder(this)
+                .setTitle("Koreksi waktu sholat")
+                .setMessage("Kiri/kanan mengubah satu menit, OK mengembalikan ke 0.")
+                .setView(box)
+                .setPositiveButton("Selesai", null)
+                .setOnDismissListener(x -> onClose.run())
+                .create();
+        dialog.show();
+        if (first != null) first.requestFocus();
+    }
+
+    /** Each group in the list is a row that opens and closes the rows under it; what was open is remembered. */
+    private void setUpSections() {
+        SharedPreferences ui = getSharedPreferences("settings_ui", MODE_PRIVATE);
+        int[] heads = {R.id.headTampilan, R.id.headWidget, R.id.headSholat, R.id.headAdzan, R.id.headBola};
+        int[] bodies = {R.id.bodyTampilan, R.id.bodyWidget, R.id.bodySholat, R.id.bodyAdzan, R.id.bodyBola};
+        String[] titles = {"Tampilan", "Widget Home", "Jadwal sholat", "Pengingat adzan", "Jadwal bola"};
+        for (int i = 0; i < heads.length; i++) {
+            TextView head = findViewById(heads[i]);
+            View body = findViewById(bodies[i]);
+            String title = titles[i];
+            String key = "open_" + i;
+            Runnable apply = () -> {
+                boolean open = ui.getBoolean(key, false);
+                body.setVisibility(open ? View.VISIBLE : View.GONE);
+                head.setText((open ? "\u25BC   " : "\u25B6   ") + title);
+            };
+            apply.run();
+            head.setOnClickListener(v -> {
+                ui.edit().putBoolean(key, !ui.getBoolean(key, false)).apply();
+                apply.run();
             });
         }
     }
@@ -556,6 +625,9 @@ public final class LauncherSettingsActivity extends Activity {
         StringBuilder hint = new StringBuilder("Pilih waktu sholat yang diingatkan. Tekan Home untuk menghentikan adzan.");
         if (mode != Adzan.OFF && !Adzan.canShowBanner(this)) {
             hint.append("\nIzin \"tampil di atas aplikasi lain\" belum diberikan, jadi banner belum bisa muncul.");
+        }
+        if (mode != Adzan.OFF && mode != Adzan.SOUND && Adzan.file(this, false) != null) {
+            hint.append("\nFile adzan sudah dipilih, tapi mode ini tidak memutarnya. Pilih \"Banner + suara adzan\".");
         }
         if (mode == Adzan.SOUND) {
             hint.append(Adzan.file(this, false) != null ? "\nSuara adzan siap."

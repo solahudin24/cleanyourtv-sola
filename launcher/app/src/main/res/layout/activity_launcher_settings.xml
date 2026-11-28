@@ -132,8 +132,15 @@
 
 
         <TextView
-            style="@style/SettingsGroupHeader"
+            android:id="@+id/headTampilan"
+            style="@style/SettingsSection"
             android:text="Tampilan" />
+        <LinearLayout
+            android:id="@+id/bodyTampilan"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="vertical"
+            android:visibility="gone">
         <TextView
             android:id="@+id/tileMenuChoice"
             style="@style/SettingsRow"
@@ -147,9 +154,17 @@
             style="@style/SettingsRow"
             android:layout_marginTop="10dp" />
 
+        </LinearLayout>
         <TextView
-            style="@style/SettingsGroupHeader"
+            android:id="@+id/headWidget"
+            style="@style/SettingsSection"
             android:text="Widget Home" />
+        <LinearLayout
+            android:id="@+id/bodyWidget"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="vertical"
+            android:visibility="gone">
 
         <TextView
             android:id="@+id/widgetStyleChoice"
@@ -199,33 +214,36 @@
             style="@style/SettingsRow"
             android:layout_marginTop="10dp" />
 
+        </LinearLayout>
         <TextView
-            style="@style/SettingsGroupHeader"
-            android:text="Jadwal sholat &amp; adzan" />
+            android:id="@+id/headSholat"
+            style="@style/SettingsSection"
+            android:text="Jadwal sholat" />
+        <LinearLayout
+            android:id="@+id/bodySholat"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="vertical"
+            android:visibility="gone">
         <TextView
             android:id="@+id/prayerLocationChoice"
             style="@style/SettingsRow"
             android:layout_marginTop="12dp" />
         <TextView
-            android:id="@+id/prayerOffsetSubuh"
+            android:id="@+id/prayerOffsetsChoice"
             style="@style/SettingsRow"
             android:layout_marginTop="10dp" />
+        </LinearLayout>
         <TextView
-            android:id="@+id/prayerOffsetDzuhur"
-            style="@style/SettingsRow"
-            android:layout_marginTop="10dp" />
-        <TextView
-            android:id="@+id/prayerOffsetAshar"
-            style="@style/SettingsRow"
-            android:layout_marginTop="10dp" />
-        <TextView
-            android:id="@+id/prayerOffsetMaghrib"
-            style="@style/SettingsRow"
-            android:layout_marginTop="10dp" />
-        <TextView
-            android:id="@+id/prayerOffsetIsya"
-            style="@style/SettingsRow"
-            android:layout_marginTop="10dp" />
+            android:id="@+id/headAdzan"
+            style="@style/SettingsSection"
+            android:text="Pengingat adzan" />
+        <LinearLayout
+            android:id="@+id/bodyAdzan"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="vertical"
+            android:visibility="gone">
         <TextView
             android:id="@+id/adzanChoice"
             style="@style/SettingsRow"
@@ -263,9 +281,17 @@
             android:textColor="#FFACB8C1"
             android:textSize="14sp" />
 
+        </LinearLayout>
         <TextView
-            style="@style/SettingsGroupHeader"
+            android:id="@+id/headBola"
+            style="@style/SettingsSection"
             android:text="Jadwal bola" />
+        <LinearLayout
+            android:id="@+id/bodyBola"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="vertical"
+            android:visibility="gone">
         <TextView
             android:id="@+id/teamChoice"
             style="@style/SettingsRow"
@@ -290,6 +316,8 @@
             android:layout_marginTop="7dp"
             android:textColor="#FFACB8C1"
             android:textSize="14sp" />
+
+        </LinearLayout>
 
         <TextView
             android:id="@+id/openOnStartChoice"
