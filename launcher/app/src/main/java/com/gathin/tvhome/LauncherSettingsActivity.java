@@ -52,6 +52,7 @@ public final class LauncherSettingsActivity extends Activity {
         super.onCreate(state);
         setContentView(R.layout.activity_launcher_settings);
         choices = getSharedPreferences(Config.SETTINGS_NAME, MODE_PRIVATE);
+        ((TextView) findViewById(R.id.solaCredit)).setText(getString(R.string.sola_credit, baseVersion()));
         Config config = Config.load(this);
         View reorderChoice = findViewById(R.id.reorderChoice);
         reorderChoice.setVisibility(config.launcherSettingsButton ? View.VISIBLE : View.GONE);
@@ -194,6 +195,16 @@ public final class LauncherSettingsActivity extends Activity {
         refresh();
         if (config.launcherSettingsButton) reorderChoice.requestFocus();
         else columnChoices[Math.max(0, Math.min(columns - 4, 3))].requestFocus();
+    }
+
+    /** " 3.2": the CleanYourTV release this build is based on, or "" if it cannot be read. */
+    private String baseVersion() {
+        try {
+            String v = getPackageManager().getPackageInfo(getPackageName(), 0).versionName;
+            return v == null || v.isEmpty() ? "" : " " + v;
+        } catch (PackageManager.NameNotFoundException e) {
+            return "";
+        }
     }
 
     private void reverseRow(TextView[] views) {

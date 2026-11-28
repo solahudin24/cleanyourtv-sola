@@ -22,6 +22,24 @@
             android:textSize="34sp" />
 
         <TextView
+            android:id="@+id/solaBrand"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="6dp"
+            android:text="@string/sola_brand"
+            android:textColor="#FF7FE0A0"
+            android:textSize="24sp"
+            android:textStyle="bold" />
+
+        <TextView
+            android:id="@+id/solaCredit"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="2dp"
+            android:textColor="#FFACB8C1"
+            android:textSize="14sp" />
+
+        <TextView
             android:id="@+id/reorderChoice"
             style="@style/SettingsRow"
             android:layout_marginTop="28dp"
