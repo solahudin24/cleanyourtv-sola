@@ -105,6 +105,7 @@ final class FootballSource {
         JSONObject all = fixtures == null ? null : fixtures.optJSONObject("allFixtures");
         JSONArray list = all == null ? null : all.optJSONArray("fixtures");
         if (list == null) throw new Exception("FotMob tidak memberi jadwal untuk tim ini");
+        refreshLive(list);
         Instant since = Instant.now().minus(Duration.ofHours(36));
         List<JSONObject> out = new ArrayList<>();
         for (int i = 0; i < list.length(); i++) {
@@ -157,6 +158,40 @@ final class FootballSource {
     }
 
     /**
+     * The team page freezes a match's status at kick-off (minute "1'" for the whole match), so a match that
+     * is in play, or should have kicked off a moment ago, is read again from its own match page, which is
+     * live. Whatever it says replaces the status in the fixture; if the match page cannot be read, the team
+     * page's status stays as it was.
+     */
+    static void refreshLive(JSONArray fixtures) {
+        Instant now = Instant.now();
+        for (int i = 0; i < fixtures.length(); i++) {
+            try {
+                JSONObject m = fixtures.getJSONObject(i);
+                JSONObject status = m.optJSONObject("status");
+                if (status == null || status.optBoolean("finished") || status.optBoolean("cancelled")) continue;
+                Instant start = Instant.parse(status.optString("utcTime"));
+                boolean playing = status.optBoolean("started") && start.isAfter(now.minus(Duration.ofHours(5)));
+                boolean kickOffDue = !status.optBoolean("started") && !start.isAfter(now)
+                        && start.isAfter(now.minus(Duration.ofHours(3)));
+                if (!playing && !kickOffDue) continue;
+                String id = m.optString("id");
+                if (!id.matches("\\d+")) continue;
+                JSONObject details = new JSONObject(get(FOTMOB_API + "matchDetails?matchId=" + id, null, 4 << 20));
+                JSONObject header = details.optJSONObject("header");
+                JSONObject live = header == null ? null : header.optJSONObject("status");
+                if (live == null) continue;
+                for (String key : new String[]{"started", "finished", "cancelled", "ongoing", "scoreStr", "liveTime",
+                        "halfs", "reason"}) {
+                    if (live.has(key)) status.put(key, live.get(key));
+                }
+            } catch (Exception ignored) {
+                // this match keeps the team page's status; the next poll tries again
+            }
+        }
+    }
+
+    /**
      * The minute FotMob shows for a match in play ("67'", "45+2'"), or "HT" at half time; "" when it gives
      * none. The field names are read loosely: whatever is missing just leaves the card saying LIVE.
      */
@@ -164,8 +199,16 @@ final class FootballSource {
         JSONObject reason = status.optJSONObject("reason");
         String key = reason == null ? "" : reason.optString("shortKey");
         JSONObject live = status.optJSONObject("liveTime");
-        String shortText = live == null ? "" : live.optString("short").trim();
+        // FotMob wraps the minute in invisible direction marks and a typographic apostrophe
+        String shortText = live == null ? "" : live.optString("short").replace("\u200E", "").replace("\u200F", "")
+                .replace('\u2019', '\'').trim();
         if (key.startsWith("halftime") || "HT".equalsIgnoreCase(shortText)) return "HT";
+        // the match page marks the break by the first half having ended and the second not yet begun
+        JSONObject halfs = status.optJSONObject("halfs");
+        if (halfs != null && !status.optBoolean("finished") && !halfs.optString("firstHalfEnded").isEmpty()
+                && halfs.optString("secondHalfStarted").isEmpty() && halfs.optString("firstExtraHalfStarted").isEmpty()) {
+            return "HT";
+        }
         return shortText;
     }
 
