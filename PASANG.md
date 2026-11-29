@@ -33,7 +33,7 @@ Izinkan akses penyimpanan saat diminta. File yang kamu unduh ada di `~/storage/d
 
 **Pakai komputer.** Pasang [Android platform-tools](https://developer.android.com/tools/releases/platform-tools), lalu buka Terminal / Command Prompt di folder tempat APK diunduh.
 
-Unduh `tvhome-widget.apk` dari halaman **Releases** repo ini.
+Unduh `cleanyourtv-sola-v1.1.apk` dari halaman **Releases** repo ini.
 
 > **Jalankan perintah adb satu baris per satu.** Tempel satu baris, tekan Enter, tunggu sampai selesai, baru baris berikutnya. Kalau beberapa baris ditempel sekaligus, `adb shell` bisa "menelan" baris-baris setelahnya sehingga tidak ikut dijalankan.
 
@@ -71,7 +71,7 @@ Di Termux (ganti path-nya kalau pakai komputer), jalankan berurutan, satu baris 
 ```
 adb shell pm enable <launcher-bawaan>
 adb uninstall com.gathin.tvhome
-adb install ~/storage/downloads/tvhome-widget.apk
+adb install ~/storage/downloads/cleanyourtv-sola-v1.1.apk
 adb shell cmd package set-home-activity --user 0 com.gathin.tvhome/.MainActivity
 adb shell pm disable-user --user 0 <launcher-bawaan>
 ```
@@ -87,7 +87,7 @@ Tekan tombol **Home** di remote untuk mengecek, lalu lanjut ke langkah 5.
 Kalau TV-mu sudah memakai CleanYourTV Sola dan cuma ingin memasang versi baru dari halaman Releases, semua pengaturan tetap aman:
 
 ```
-adb install -r ~/storage/downloads/tvhome-widget.apk
+adb install -r ~/storage/downloads/cleanyourtv-sola-v1.1.apk
 ```
 
 Selesai, langkah 5 dan 6 tidak perlu diulang. Kalau gagal dengan pesan `INSTALL_FAILED_UPDATE_INCOMPATIBLE` atau `signatures do not match`, berarti yang terpasang bukan dari Releases repo ini; pakai **A. Pasang baru**.
