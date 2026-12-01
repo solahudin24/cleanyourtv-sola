@@ -11,16 +11,13 @@ import android.widget.EditText;
 import android.widget.FrameLayout;
 import android.widget.Toast;
 
-import org.json.JSONArray;
-import org.json.JSONObject;
-
 import java.util.ArrayList;
 import java.util.List;
 
 /**
  * Launcher settings: type a postal code, pick the village (desa/kelurahan) from the list, and its
- * coordinates become the prayer-time location. The lookup uses the free kodepos API once; the times
- * themselves are computed on the TV.
+ * coordinates become the prayer-time location. The lookup fetches one small text file for that postal
+ * code (a few hundred bytes) once; the times themselves are computed on the TV.
  */
 final class PrayerLocationPicker {
 
@@ -57,7 +54,59 @@ final class PrayerLocationPicker {
         input.requestFocus();
     }
 
-    private static final class Place {
+    /**
+     * One tab-separated file per postal code, from github.com/solahudin24/kodepos-data (built from
+     * sooluh/kodepos, Apache-2.0). The CDN comes first; GitHub itself is the fallback.
+     */
+    private static final String[] SOURCES = {
+            "https://cdn.jsdelivr.net/gh/solahudin24/kodepos-data@1/%s.tsv",
+            "https://raw.githubusercontent.com/solahudin24/kodepos-data/v1.0.0/%s.tsv",
+    };
+
+    /** A line is: village, district, regency, latitude, longitude, elevation (tab-separated). */
+    static List<Place> parse(String text) {
+        List<Place> places = new ArrayList<>();
+        for (String line : text.split("\n")) {
+            String[] f = line.split("\t");
+            if (f.length < 5) continue;
+            try {
+                String village = f[0].trim();
+                String regency = f[2].trim();
+                String label = village + ", " + f[1].trim() + ", " + regency;
+                String place = regency.isEmpty() ? village : village + ", " + regency;
+                double elev = f.length > 5 ? Double.parseDouble(f[5].trim()) : 0;
+                places.add(new Place(label, place, Double.parseDouble(f[3].trim()),
+                        Double.parseDouble(f[4].trim()), elev));
+            } catch (NumberFormatException ignored) {
+                // a damaged line is skipped
+            }
+            if (places.size() >= 60) break;
+        }
+        return places;
+    }
+
+    /** The places for a postal code; empty if it is not in the data; throws if no source can be reached. */
+    private static List<Place> lookup(String code) throws Exception {
+        Exception failure = null;
+        boolean reached = false;
+        for (String source : SOURCES) {
+            try {
+                List<Place> places = parse(HomeWidgets.get(String.format(source, code)));
+                if (!places.isEmpty()) return places;
+                reached = true;
+            } catch (Exception e) {
+                if (e.getMessage() != null && e.getMessage().startsWith("HTTP 404")) {
+                    reached = true;   // the source answered: it has no such postal code
+                } else {
+                    failure = e;
+                }
+            }
+        }
+        if (!reached && failure != null) throw failure;
+        return new ArrayList<>();
+    }
+
+    static final class Place {
         final String label;
         final String place;
         final double lat, lon, elev;
@@ -82,19 +131,7 @@ final class PrayerLocationPicker {
             List<Place> places = new ArrayList<>();
             String error = null;
             try {
-                JSONObject reply = new JSONObject(HomeWidgets.get("https://kodepos.vercel.app/search/?q=" + code));
-                JSONArray data = reply.optJSONArray("data");
-                for (int i = 0; data != null && i < data.length() && places.size() < 60; i++) {
-                    JSONObject p = data.getJSONObject(i);
-                    if (!code.equals(String.valueOf(p.optInt("code")))) continue;
-                    if (!p.has("latitude") || !p.has("longitude")) continue;
-                    String village = p.optString("village");
-                    String label = village + ", " + p.optString("district") + ", " + p.optString("regency");
-                    String regency = p.optString("regency");
-                    String place = regency.isEmpty() ? village : village + ", " + regency;
-                    places.add(new Place(label, place, p.getDouble("latitude"), p.getDouble("longitude"),
-                            p.optDouble("elevation", 0)));
-                }
+                places.addAll(lookup(code));
             } catch (Exception e) {
                 error = "Gagal mengambil data. Cek koneksi internet.";
             }

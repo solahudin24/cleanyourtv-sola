@@ -33,7 +33,7 @@ Izinkan akses penyimpanan saat diminta. File yang kamu unduh ada di `~/storage/d
 
 **Pakai komputer.** Pasang [Android platform-tools](https://developer.android.com/tools/releases/platform-tools), lalu buka Terminal / Command Prompt di folder tempat APK diunduh.
 
-Unduh `cleanyourtv-sola-v1.1.apk` dari halaman **Releases** repo ini.
+Unduh `cleanyourtv-sola-v1.1.1.apk` dari halaman **Releases** repo ini.
 
 > **Jalankan perintah adb satu baris per satu.** Tempel satu baris, tekan Enter, tunggu sampai selesai, baru baris berikutnya. Kalau beberapa baris ditempel sekaligus, `adb shell` bisa "menelan" baris-baris setelahnya sehingga tidak ikut dijalankan.
 
@@ -71,7 +71,7 @@ Di Termux (ganti path-nya kalau pakai komputer), jalankan berurutan, satu baris 
 ```
 adb shell pm enable <launcher-bawaan>
 adb uninstall com.gathin.tvhome
-adb install ~/storage/downloads/cleanyourtv-sola-v1.1.apk
+adb install ~/storage/downloads/cleanyourtv-sola-v1.1.1.apk
 adb shell cmd package set-home-activity --user 0 com.gathin.tvhome/.MainActivity
 adb shell pm disable-user --user 0 <launcher-bawaan>
 ```
@@ -87,7 +87,7 @@ Tekan tombol **Home** di remote untuk mengecek, lalu lanjut ke langkah 5.
 Kalau TV-mu sudah memakai CleanYourTV Sola dan cuma ingin memasang versi baru dari halaman Releases, semua pengaturan tetap aman:
 
 ```
-adb install -r ~/storage/downloads/cleanyourtv-sola-v1.1.apk
+adb install -r ~/storage/downloads/cleanyourtv-sola-v1.1.1.apk
 ```
 
 Selesai, langkah 5 dan 6 tidak perlu diulang. Kalau gagal dengan pesan `INSTALL_FAILED_UPDATE_INCOMPATIBLE` atau `signatures do not match`, berarti yang terpasang bukan dari Releases repo ini; pakai **A. Pasang baru**.
@@ -130,7 +130,7 @@ Untuk Subuh, ulangi dengan nama `adzan_subuh.mp3`. Kalau tidak ada, Subuh memaka
 Buka **Launcher settings** dari Home. Tiap kelompok adalah satu baris: tekan **OK** untuk membuka atau menutup isinya (awalnya tertutup, dan yang terakhir kamu buka diingat).
 
 - **Tampilan**: tema, menu tile (tahan OK untuk pindah atau sembunyikan aplikasi), dan App library (daftar semua aplikasi). Jumlah aplikasi per baris (bawaan 6), baris di bawah dock, dock, format jam, dan animasi ada di bagian atas halaman. Pilihanmu tetap dipakai walau kamu ganti tema; tekan **Ikuti tema** kalau ingin kembali ke susunan asli tema.
-- **Kartu sholat**: tampil/sembunyi, **Tampilan** (*Daftar waktu*, *Jam besar*, atau *Ringkas*), lokasi, dan **koreksi waktu**. Koreksi waktu membuka kotak berisi lima waktu: tekan kiri/kanan di remote untuk mengurangi/menambah per menit, OK untuk kembali ke 0 (berguna untuk menyamakan dengan masjid setempat, atau Subuh +8 menit untuk jadwal Malaysia/Muhammadiyah).
+- **Kartu sholat**: tampil/sembunyi, **Tampilan** (*Daftar waktu*, *Jam besar*, atau *Ringkas*), lokasi, dan **koreksi waktu**. Lokasi dicari dari kode pos: TV mengunduh satu berkas kecil untuk kode itu (butuh internet hanya saat mencari lokasi; jadwalnya sendiri dihitung tanpa internet). Datanya dari [kodepos-data](https://github.com/solahudin24/kodepos-data), yang bersumber dari [sooluh/kodepos](https://github.com/sooluh/kodepos) (Apache 2.0). Koreksi waktu membuka kotak berisi lima waktu: tekan kiri/kanan di remote untuk mengurangi/menambah per menit, OK untuk kembali ke 0 (berguna untuk menyamakan dengan masjid setempat, atau Subuh +8 menit untuk jadwal Malaysia/Muhammadiyah).
 - **Pengingat adzan**: mode (banner / nada / suara adzan), waktu sholat mana yang diingatkan, pilihan suara adzan dan suara Subuh, dan tombol **Tes pengingat sekarang**. File adzan hanya diputar di mode **Banner + suara adzan**.
 - **Kartu bola**: tampil/sembunyi, **Tampilan** (*Ringkas* atau *Lengkap*: peringkat liga, lima hasil terakhir, hitung mundur ke laga berikutnya; peringkat dan hasil hanya tersedia dengan sumber FotMob), tim favorit, dan sumber jadwal. FotMob langsung jalan; Gemini butuh API key gratis dari aistudio.google.com/apikey (petunjuknya muncul di layar). Mengetik key paling enak lewat aplikasi Google TV di HP.
 - **Tata letak kartu**: **Tampilan kaca**, ketebalan latar, tampil/sembunyi kartu kalender, urutan kartu, **Lebarkan kartu**, dan **Sejajarkan tinggi kartu** (On menyamakan tinggi semua kartu, Off membiarkan tiap kartu setinggi isinya). Kalau Lebarkan kartu dimatikan, tiap kartu tetap berukuran normal dan bisa ditaruh di kiri, tengah, atau kanan (rapi kalau cuma satu atau dua kartu yang tampil).
