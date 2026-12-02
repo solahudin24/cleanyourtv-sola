@@ -426,29 +426,10 @@ public final class LauncherSettingsActivity extends Activity {
         appLibraryChoice.setText("App library (daftar semua aplikasi): " + (now.appLibrary ? "Aktif" : "Mati"));
     }
 
-    private TextView sourceChoice;
-    private TextView geminiKeyChoice;
     private TextView footballHint;
 
     private void setUpFootball() {
-        sourceChoice = findViewById(R.id.sourceChoice);
-        geminiKeyChoice = findViewById(R.id.geminiKeyChoice);
         footballHint = findViewById(R.id.footballHint);
-        Runnable refresh = this::refreshFootball;
-        sourceChoice.setOnClickListener(v -> {
-            if (FootballSource.GEMINI.equals(FootballSource.source(this))) {
-                choices.edit().putString(FootballSource.PREF_SOURCE, FootballSource.FOTMOB).apply();
-                HomeWidgets.forgetMatches(this);
-                refreshFootball();
-            } else if (choices.getString(FootballSource.PREF_GEMINI_KEY, "").isEmpty()) {
-                GeminiSetup.intro(this, refresh);
-            } else {
-                choices.edit().putString(FootballSource.PREF_SOURCE, FootballSource.GEMINI).apply();
-                HomeWidgets.forgetMatches(this);
-                refreshFootball();
-            }
-        });
-        geminiKeyChoice.setOnClickListener(v -> GeminiSetup.manage(this, refresh));
         findViewById(R.id.footballRefresh).setOnClickListener(v -> {
             HomeWidgets.forgetMatches(this);
             Toast.makeText(this, "Jadwal diambil ulang saat kembali ke Home", Toast.LENGTH_SHORT).show();
@@ -458,18 +439,13 @@ public final class LauncherSettingsActivity extends Activity {
     }
 
     private void refreshFootball() {
-        boolean gemini = FootballSource.GEMINI.equals(FootballSource.source(this));
-        sourceChoice.setText("Sumber jadwal: " + (gemini ? "Gemini" : "FotMob"));
-        String key = choices.getString(FootballSource.PREF_GEMINI_KEY, "");
-        geminiKeyChoice.setText("Key Gemini: " + (key.isEmpty() ? "belum ada" : "tersimpan (…"
-                + key.substring(Math.max(0, key.length() - 4)) + ")"));
         long at = HomeWidgets.fetchedAt(this);
         String error = choices.getString(FootballSource.PREF_ERROR, "");
         StringBuilder hint = new StringBuilder(at == 0 ? "Jadwal belum diambil."
                 : "Jadwal terakhir diambil " + java.time.Instant.ofEpochMilli(at).atZone(java.time.ZoneId.systemDefault())
                 .format(java.time.format.DateTimeFormatter.ofPattern("EEEE d MMM, HH.mm", new java.util.Locale("id", "ID"))) + ".");
         if (!error.isEmpty()) hint.append("\nPercobaan terakhir gagal: ").append(error);
-        if (gemini) hint.append("\nGemini menjawab berdasarkan pencarian Google; sesekali bisa keliru.");
+        hint.append("\nSaat laga berlangsung kartu menulis LIVE; skor muncul setelah laga selesai.");
         footballHint.setText(hint);
     }
 
@@ -654,7 +630,7 @@ public final class LauncherSettingsActivity extends Activity {
     protected void onResume() {
         super.onResume();
         if (adzanChoice != null) refreshAdzan();
-        if (sourceChoice != null) refreshFootball();
+        if (footballHint != null) refreshFootball();
         String applied = choices.getString(ThemePickerActivity.PREF_APPLIED, "");
         themeChoice.setText("Tema: " + (applied.isEmpty() ? "Bawaan" : applied));
     }

@@ -271,14 +271,6 @@
             style="@style/SettingsRow"
             android:layout_marginTop="10dp" />
         <TextView
-            android:id="@+id/sourceChoice"
-            style="@style/SettingsRow"
-            android:layout_marginTop="10dp" />
-        <TextView
-            android:id="@+id/geminiKeyChoice"
-            style="@style/SettingsRow"
-            android:layout_marginTop="10dp" />
-        <TextView
             android:id="@+id/footballRefresh"
             style="@style/SettingsRow"
             android:layout_marginTop="10dp"

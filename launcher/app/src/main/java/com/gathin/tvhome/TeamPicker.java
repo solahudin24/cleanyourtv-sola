@@ -14,7 +14,7 @@ import java.util.List;
 
 /**
  * Launcher settings → Tim favorit: type a club's name, pick it from FotMob's matches (name and league).
- * The FotMob id serves both sources: FotMob reads its fixtures by id, Gemini is asked by name and league.
+ * The FotMob id is what the fixtures are read by.
  */
 final class TeamPicker {
 

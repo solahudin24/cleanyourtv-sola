@@ -28,33 +28,22 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /**
- * Where the football card's fixtures come from (Launcher settings → Sumber jadwal):
- * <ul>
- * <li>FotMob: the team's whole season (league and cups) in one request to FotMob's public web API.</li>
- * <li>Gemini: a question to Google's Gemini with Google Search, using the owner's own free API key;
- *     the answer is checked before it is kept.</li>
- * </ul>
- * Both produce the same small JSON ({"events": [...]}, TheSportsDB-style field names) that HomeWidgets
- * caches and draws. Everything here runs off the UI thread.
+ * The football card's fixtures, from FotMob. FotMob's data API now wants a signed header (x-mas) for the team
+ * and match endpoints, so the same JSON is read from the public web pages instead: each page carries it in
+ * its __NEXT_DATA__ script, in the same shape the API returned. Team search still uses the open suggest API.
+ * The result is a small JSON ({"events": [...]}, TheSportsDB-style field names) that HomeWidgets caches and
+ * draws. Everything here runs off the UI thread.
  */
 final class FootballSource {
 
     static final String FOTMOB = "fotmob";
-    static final String GEMINI = "gemini";
 
-    static final String PREF_SOURCE = "football_source";
     static final String PREF_TEAM_ID = "football_fm_id";
     static final String PREF_TEAM_NAME = "football_fm_name";
     static final String PREF_TEAM_LEAGUE = "football_fm_league";
-    static final String PREF_GEMINI_KEY = "gemini_key";
-    static final String PREF_GEMINI_MODEL = "gemini_model";
     static final String PREF_ERROR = "football_error";
-    private static final String PREF_LOGOS = "football_logos";
-
-    private static final ZoneId WIB = ZoneId.of("Asia/Jakarta");
     private static final String FOTMOB_API = "https://www.fotmob.com/api/data/";
-    private static final String GEMINI_API = "https://generativelanguage.googleapis.com/v1beta/";
-    static final String DEFAULT_MODEL = "gemini-2.5-flash";
+    private static final String FOTMOB_WEB = "https://www.fotmob.com/";
 
     private FootballSource() {
     }
@@ -63,8 +52,9 @@ final class FootballSource {
         return c.getSharedPreferences(Config.SETTINGS_NAME, Context.MODE_PRIVATE);
     }
 
+    /** The only source now; kept as a value so the cache key stays what it was. */
     static String source(Context c) {
-        return GEMINI.equals(prefs(c).getString(PREF_SOURCE, FOTMOB)) ? GEMINI : FOTMOB;
+        return FOTMOB;
     }
 
     static String teamId(Context c) {
@@ -77,19 +67,31 @@ final class FootballSource {
         return name.isEmpty() ? c.getString(R.string.football_team_name).trim() : name;
     }
 
-    static String teamLeague(Context c) {
-        String league = prefs(c).getString(PREF_TEAM_LEAGUE, "");
-        return league.isEmpty() && prefs(c).getString(PREF_TEAM_ID, "").isEmpty() ? "Super League Indonesia" : league;
-    }
-
     static String badge(String fotmobTeamId) {
         return fotmobTeamId == null || !fotmobTeamId.matches("\\d+") ? ""
                 : "https://images.fotmob.com/image_resources/logo/teamlogo/" + fotmobTeamId + "_small.png";
     }
 
-    /** The fixtures for the chosen source, or an exception with a message fit for the settings screen. */
-    static String fetch(Context c, String source, String teamId, String teamName) throws Exception {
-        return GEMINI.equals(source) ? gemini(c, teamId, teamName) : fotmob(teamId);
+    /** The team's fixtures, or an exception with a message fit for the settings screen. */
+    static String fetch(Context c, String teamId) throws Exception {
+        return fotmob(teamId);
+    }
+
+    /**
+     * The JSON a FotMob page embeds (its __NEXT_DATA__ script), at props.pageProps. The page is served to any
+     * browser, so it needs no signed header.
+     */
+    static JSONObject pageProps(String url, int limit) throws Exception {
+        String html = get(url, limit);
+        String marker = "id=\"__NEXT_DATA__\"";
+        int at = html.indexOf(marker);
+        int start = at < 0 ? -1 : html.indexOf('>', at);
+        int end = start < 0 ? -1 : html.indexOf("</script>", start);
+        if (end < 0) throw new java.io.IOException("no page data");
+        JSONObject props = new JSONObject(html.substring(start + 1, end)).optJSONObject("props");
+        JSONObject page = props == null ? null : props.optJSONObject("pageProps");
+        if (page == null) throw new java.io.IOException("no page data");
+        return page;
     }
 
     // ---- FotMob -----------------------------------------------------------------------------------
@@ -97,7 +99,11 @@ final class FootballSource {
     private static String fotmob(String teamId) throws Exception {
         JSONObject team;
         try {
-            team = new JSONObject(get(FOTMOB_API + "teams?id=" + teamId + "&ccode3=IDN", null, 4 << 20));
+            // The fixtures tab redirects to the team's own slug; its data holds the same "team-<id>" object
+            // the old teams API returned.
+            JSONObject fallback = pageProps(FOTMOB_WEB + "teams/" + teamId + "/fixtures", 6 << 20).optJSONObject("fallback");
+            team = fallback == null ? null : fallback.optJSONObject("team-" + teamId);
+            if (team == null) throw new java.io.IOException("no team data");
         } catch (Exception e) {
             throw new Exception("FotMob tidak bisa dihubungi");
         }
@@ -158,11 +164,14 @@ final class FootballSource {
     }
 
     /**
-     * The team page freezes a match's status at kick-off (minute "1'" for the whole match), so a match that
-     * is in play, or should have kicked off a moment ago, is read again from its own match page, which is
-     * live. Whatever it says replaces the status in the fixture; if the match page cannot be read, the team
-     * page's status stays as it was.
+     * The team page freezes a match's status at kick-off, so its final score shows late. No live score is
+     * followed: only once a match should be over (EXPECTED_LENGTH after kick-off) and the team page still has
+     * it unfinished is it read from its own match page, for the result. Whatever that page says replaces the
+     * status in the fixture; if it cannot be read, the team page's status stays as it was.
      */
+    /** About a match's length with half time and stoppage; the result is asked for no sooner. */
+    static final Duration EXPECTED_LENGTH = Duration.ofMinutes(115);
+
     static void refreshLive(JSONArray fixtures) {
         Instant now = Instant.now();
         for (int i = 0; i < fixtures.length(); i++) {
@@ -171,13 +180,13 @@ final class FootballSource {
                 JSONObject status = m.optJSONObject("status");
                 if (status == null || status.optBoolean("finished") || status.optBoolean("cancelled")) continue;
                 Instant start = Instant.parse(status.optString("utcTime"));
-                boolean playing = status.optBoolean("started") && start.isAfter(now.minus(Duration.ofHours(5)));
-                boolean kickOffDue = !status.optBoolean("started") && !start.isAfter(now)
-                        && start.isAfter(now.minus(Duration.ofHours(3)));
-                if (!playing && !kickOffDue) continue;
+                // Between the expected end and 5 hours after kick-off (extra time, delays, a TV that was off).
+                boolean shouldBeOver = !start.plus(EXPECTED_LENGTH).isAfter(now)
+                        && start.isAfter(now.minus(Duration.ofHours(5)));
+                if (!shouldBeOver) continue;
                 String id = m.optString("id");
                 if (!id.matches("\\d+")) continue;
-                JSONObject details = new JSONObject(get(FOTMOB_API + "matchDetails?matchId=" + id, null, 4 << 20));
+                JSONObject details = pageProps(FOTMOB_WEB + "match/" + id, 6 << 20);
                 JSONObject header = details.optJSONObject("header");
                 JSONObject live = header == null ? null : header.optJSONObject("status");
                 if (live == null) continue;
@@ -320,7 +329,7 @@ final class FootballSource {
     /** Teams whose name matches {@code term}: {id, name, league} each. */
     static List<String[]> searchTeams(String term) throws Exception {
         String url = FOTMOB_API + "search/suggest?term=" + URLEncoder.encode(term, "UTF-8").replace("+", "%20");
-        JSONArray groups = new JSONArray(get(url, null, 1 << 20));
+        JSONArray groups = new JSONArray(get(url, 1 << 20));
         List<String[]> out = new ArrayList<>();
         for (int g = 0; g < groups.length(); g++) {
             JSONArray suggestions = groups.getJSONObject(g).optJSONArray("suggestions");
@@ -334,162 +343,6 @@ final class FootballSource {
             }
         }
         return out;
-    }
-
-    // ---- Gemini -----------------------------------------------------------------------------------
-
-    private static String gemini(Context c, String teamId, String teamName) throws Exception {
-        SharedPreferences p = prefs(c);
-        String key = p.getString(PREF_GEMINI_KEY, "");
-        if (key.isEmpty()) throw new Exception("Key Gemini belum dimasukkan");
-        String model = p.getString(PREF_GEMINI_MODEL, DEFAULT_MODEL);
-        LocalDate today = LocalDate.now(WIB);
-        String league = teamLeague(c);
-        String prompt = "You are a football fixtures lookup. Use Google Search to find the official schedule.\n"
-                + "Club: \"" + teamName + "\"" + (league.isEmpty() ? "" : " (" + league + ")") + ".\n"
-                + "Today in Indonesia (Asia/Jakarta, WIB) is "
-                + today.format(DateTimeFormatter.ofPattern("yyyy-MM-dd, EEEE", Locale.ENGLISH)) + ".\n"
-                + "Task: list this club's next 5 official matches from today onward, in all competitions "
-                + "(league, domestic cup, AFC competitions, ASEAN Club Championship / Shopee Cup). "
-                + "Also include a match played today, if any, with its final score.\n"
-                + "Rules:\n"
-                + "- Only include matches you found in the search results with a confirmed date. Never guess or invent.\n"
-                + "- Kick-off time in WIB (UTC+7), 24-hour \"HH:MM\"; use \"\" if it is not announced yet.\n"
-                + "- Reply with ONLY a JSON array, no markdown and no other text. Each item:\n"
-                + "{\"date\":\"YYYY-MM-DD\",\"time\":\"HH:MM\",\"competition\":\"...\",\"home\":\"...\",\"away\":\"...\",\"score\":\"\"}\n"
-                + "- \"score\" only for a finished match, as \"home-away\" like \"2-0\"; otherwise \"\".\n"
-                + "- If you cannot find reliable fixtures, reply [].";
-        JSONObject body = new JSONObject()
-                .put("contents", new JSONArray().put(new JSONObject().put("role", "user")
-                        .put("parts", new JSONArray().put(new JSONObject().put("text", prompt)))))
-                .put("tools", new JSONArray().put(new JSONObject().put("google_search", new JSONObject())))
-                .put("generationConfig", new JSONObject().put("temperature", 0));
-        String reply;
-        try {
-            reply = post(GEMINI_API + "models/" + model + ":generateContent", body.toString(), key);
-        } catch (HttpError e) {
-            throw new Exception(geminiError(e.code));
-        } catch (Exception e) {
-            throw new Exception("Gemini tidak bisa dihubungi");
-        }
-        StringBuilder text = new StringBuilder();
-        JSONArray candidates = new JSONObject(reply).optJSONArray("candidates");
-        if (candidates != null && candidates.length() > 0) {
-            JSONObject content = candidates.getJSONObject(0).optJSONObject("content");
-            JSONArray parts = content == null ? null : content.optJSONArray("parts");
-            for (int i = 0; parts != null && i < parts.length(); i++) text.append(parts.getJSONObject(i).optString("text"));
-        }
-        JSONArray items = jsonArray(text.toString());
-        if (items == null) throw new Exception("Jawaban Gemini tidak terbaca");
-
-        // Check every line before it is kept: a real date in range, the club on one side.
-        String token = keyWord(teamName);
-        List<JSONObject> out = new ArrayList<>();
-        for (int i = 0; i < items.length() && out.size() < 6; i++) {
-            JSONObject it = items.optJSONObject(i);
-            if (it == null) continue;
-            LocalDate date;
-            try {
-                date = LocalDate.parse(it.optString("date").trim());
-            } catch (RuntimeException e) {
-                continue;
-            }
-            if (date.isBefore(today.minusDays(1)) || date.isAfter(today.plusDays(120))) continue;
-            String home = HomeWidgets.clean(it.optString("home"));
-            String away = HomeWidgets.clean(it.optString("away"));
-            boolean ourHome = plain(home).contains(token);
-            boolean ourAway = plain(away).contains(token);
-            if (ourHome == ourAway || home.isEmpty() || away.isEmpty()) continue;   // the club must be on exactly one side
-            String time = it.optString("time").trim();
-            boolean noTime = !time.matches("\\d{1,2}[:.]\\d{2}");
-            LocalTime t = noTime ? LocalTime.NOON : LocalTime.parse(pad(time.replace('.', ':')));
-            Instant start = LocalDateTime.of(date, t).atZone(WIB).toInstant();
-            JSONObject e = new JSONObject();
-            e.put("idEvent", "ai-" + date + "-" + plain(ourHome ? away : home));
-            e.put("strTimestamp", start.toString());
-            e.put("noTime", noTime);
-            e.put("idHomeTeam", ourHome ? teamId : "ai-home");
-            e.put("idAwayTeam", ourAway ? teamId : "ai-away");
-            e.put("strHomeTeam", ourHome ? teamName : home);
-            e.put("strAwayTeam", ourAway ? teamName : away);
-            e.put("strHomeTeamBadge", ourHome ? badge(teamId) : logoFor(c, home));
-            e.put("strAwayTeamBadge", ourAway ? badge(teamId) : logoFor(c, away));
-            e.put("strLeague", HomeWidgets.clean(it.optString("competition")));
-            Matcher score = Pattern.compile("^\\s*(\\d+)\\s*[-:]\\s*(\\d+)\\s*$").matcher(it.optString("score"));
-            if (score.matches()) {
-                e.put("intHomeScore", score.group(1));
-                e.put("intAwayScore", score.group(2));
-            }
-            out.add(e);
-        }
-        Collections.sort(out, (a, b) -> a.optString("strTimestamp").compareTo(b.optString("strTimestamp")));
-        return wrap(out);
-    }
-
-    private static String pad(String hhmm) {
-        return hhmm.length() == 4 ? "0" + hhmm : hhmm;
-    }
-
-    private static String geminiError(int code) {
-        if (code == 400 || code == 401 || code == 403) return "Key Gemini ditolak (salah atau dicabut)";
-        if (code == 404) return "Model Gemini tidak tersedia; masukkan ulang key";
-        if (code == 429) return "Kuota gratis Gemini habis, dicoba lagi nanti";
-        return "Gemini error " + code;
-    }
-
-    /**
-     * Checks a key and picks the newest Flash model it may use. Returns the model name, or throws with a
-     * message for the person.
-     */
-    static String checkKey(String key) throws Exception {
-        String reply;
-        try {
-            reply = get(GEMINI_API + "models?pageSize=200", key, 2 << 20);
-        } catch (HttpError e) {
-            throw new Exception(geminiError(e.code));
-        } catch (Exception e) {
-            throw new Exception("Gemini tidak bisa dihubungi. Cek internet.");
-        }
-        JSONArray models = new JSONObject(reply).optJSONArray("models");
-        String best = null;
-        double bestVersion = -1;
-        Pattern version = Pattern.compile("gemini-(\\d+(?:\\.\\d+)?)-flash$");
-        for (int i = 0; models != null && i < models.length(); i++) {
-            JSONObject m = models.getJSONObject(i);
-            String name = m.optString("name").replace("models/", "");
-            JSONArray methods = m.optJSONArray("supportedGenerationMethods");
-            if (methods == null || !methods.toString().contains("generateContent")) continue;
-            Matcher v = version.matcher(name);
-            if (!v.find()) continue;
-            double ver = Double.parseDouble(v.group(1));
-            if (ver > bestVersion) {
-                bestVersion = ver;
-                best = name;
-            }
-        }
-        return best != null ? best : DEFAULT_MODEL;
-    }
-
-    /** An opponent's badge for the Gemini source, looked up once per name on FotMob and remembered. */
-    private static String logoFor(Context c, String name) {
-        SharedPreferences p = prefs(c);
-        String k = plain(name);
-        try {
-            JSONObject cache = new JSONObject(p.getString(PREF_LOGOS, "{}"));
-            if (cache.has(k)) return cache.optString(k);
-            String logo = "";
-            try {
-                List<String[]> teams = searchTeams(name);
-                if (!teams.isEmpty()) logo = badge(teams.get(0)[0]);
-            } catch (Exception ignored) {
-                return "";   // try again next time
-            }
-            cache.put(k, logo);
-            p.edit().putString(PREF_LOGOS, cache.toString()).apply();
-            return logo;
-        } catch (Exception e) {
-            return "";
-        }
     }
 
     // ---- helpers ----------------------------------------------------------------------------------
@@ -506,32 +359,9 @@ final class FootballSource {
         return o.toString();
     }
 
-    /** The first JSON array in a model's reply (it may come wrapped in a code fence or a sentence). */
-    private static JSONArray jsonArray(String text) {
-        int start = text.indexOf('[');
-        int end = text.lastIndexOf(']');
-        if (start < 0 || end <= start) return null;
-        try {
-            return new JSONArray(text.substring(start, end + 1));
-        } catch (Exception e) {
-            return null;
-        }
-    }
-
     static String plain(String s) {
         return java.text.Normalizer.normalize(s == null ? "" : s, java.text.Normalizer.Form.NFD)
                 .replaceAll("\\p{M}", "").toLowerCase(Locale.ROOT).replaceAll("[^a-z0-9]", "");
-    }
-
-    /** The word of a club's name most likely to appear in any spelling of it: its longest word. */
-    private static String keyWord(String team) {
-        String best = "";
-        for (String w : team.split("[^\\p{L}\\p{N}]+")) {
-            String p = plain(w);
-            if (p.equals("fc") || p.equals("club") || p.equals("united")) continue;
-            if (p.length() > best.length()) best = p;
-        }
-        return best.isEmpty() ? plain(team) : best;
     }
 
     static final class HttpError extends Exception {
@@ -543,27 +373,14 @@ final class FootballSource {
         }
     }
 
-    private static String get(String url, String geminiKey, int limit) throws Exception {
+    private static String get(String url, int limit) throws Exception {
         HttpURLConnection c = (HttpURLConnection) new URL(url).openConnection();
         c.setConnectTimeout(10_000);
         c.setReadTimeout(30_000);
+        c.setInstanceFollowRedirects(true);
         c.setRequestProperty("User-Agent", "Mozilla/5.0 (Linux; Android 12) cleanyourtv-home-widgets");
-        if (geminiKey != null) c.setRequestProperty("x-goog-api-key", geminiKey);
+        c.setRequestProperty("Accept", "text/html,application/json");
         return read(c, limit);
-    }
-
-    private static String post(String url, String body, String geminiKey) throws Exception {
-        HttpURLConnection c = (HttpURLConnection) new URL(url).openConnection();
-        c.setConnectTimeout(10_000);
-        c.setReadTimeout(90_000);   // a search-grounded answer can take a while
-        c.setRequestMethod("POST");
-        c.setDoOutput(true);
-        c.setRequestProperty("Content-Type", "application/json");
-        c.setRequestProperty("x-goog-api-key", geminiKey);
-        try (OutputStream out = c.getOutputStream()) {
-            out.write(body.getBytes(StandardCharsets.UTF_8));
-        }
-        return read(c, 2 << 20);
     }
 
     private static String read(HttpURLConnection c, int limit) throws Exception {

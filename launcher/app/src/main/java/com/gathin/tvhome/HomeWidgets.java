@@ -475,21 +475,19 @@ final class HomeWidgets {
     private static final String PREF_FETCHED_AT = "football_fetched_v2";
     private static final String PREF_TRIED_AT = "football_tried_v2";
     /**
-     * FotMob: every 6 hours; every 15 minutes in the 3 hours before a kick-off; about every 2 minutes while a
-     * match is in play (and straight away on return to Home when the data is over a minute old); and a few
-     * more times in the minutes after FotMob marks it finished, while the summary catches up.
+     * FotMob: every 6 hours, and every hour in the 3 hours before a kick-off (a moved time). Nothing while a
+     * match is in play: the card just says it is on. From the expected end (FootballSource.EXPECTED_LENGTH
+     * after kick-off) every 15 minutes until FotMob marks it finished, for the result; then twice more a few
+     * minutes apart while the form and table catch up.
      */
     private static final long FOTMOB_EVERY_MS = 6 * 3600_000L;
-    private static final long NEAR_MATCH_MS = 15 * 60_000L;
-    private static final long IN_PLAY_EVERY_MS = 110_000L;   // under 2 minutes, so every second minute tick fetches
-    private static final long RESUME_AFTER_MS = 60_000L;
-    private static final long SETTLE_EVERY_MS = 60_000L;
-    private static final long SETTLE_FOR_MS = 8 * 60_000L;
+    private static final long NEAR_MATCH_MS = 60 * 60_000L;
+    private static final long RESULT_EVERY_MS = 15 * 60_000L;
+    private static final long SETTLE_EVERY_MS = 4 * 60_000L;
+    private static final long SETTLE_FOR_MS = 9 * 60_000L;
     private static final String PREF_SETTLE_UNTIL = "football_settle_until";
     /** A match FotMob still calls in play this long after kick-off is taken as over (stale data, TV was off). */
     private static final Duration IN_PLAY_MAX = Duration.ofHours(4);
-    /** Gemini: once a day, and once after each match has ended (to pick up the result and what is next). */
-    private static final long GEMINI_EVERY_MS = 24 * 3600_000L;
     private static final long RETRY_MS = 30 * 60_000L;
     private static final Duration LIVE = Duration.ofMinutes(115);
     /** How many lines the fixture list shows. */
@@ -498,11 +496,11 @@ final class HomeWidgets {
     private static final class Match {
         final Instant start;
         final boolean home;          // the favourite team plays at home
-        final boolean noTime;        // Gemini found the date but not the kick-off time
+        final boolean noTime;        // no kick-off time known (old cached data)
         final String homeName, awayName, homeBadge, awayBadge;
         final String league;
         final String score;
-        /** FotMob's own status; false for Gemini, which only knows the clock. */
+        /** FotMob's own status; false only for fixtures cached by an old version. */
         final boolean hasStatus, started, finished;
         /** The minute FotMob shows while in play ("67'"), "HT" at half time, or "". */
         final String liveText;
@@ -529,7 +527,8 @@ final class HomeWidgets {
         int phase(Instant now) {
             if (hasStatus) {
                 if (finished) return 2;
-                if (!started) return 0;
+                // The team page may still say "not started" after kick-off; the clock says it is on.
+                if (!started && (noTime || now.isBefore(start))) return 0;
                 return now.isBefore(start.plus(IN_PLAY_MAX)) ? 1 : 2;
             }
             if (!start.plus(LIVE).isAfter(now)) return 2;
@@ -632,7 +631,7 @@ final class HomeWidgets {
                 ballTags[i].setText(m.score);
                 ballTags[i].setTextColor(0xFF7FE0A0);
             } else if (live) {
-                ballTags[i].setText("● " + (m.score.isEmpty() ? m.liveLabel() : m.score + " " + m.liveLabel()));
+                ballTags[i].setText("● LIVE");   // no live score: the result comes after the match
                 ballTags[i].setTextColor(MonthView.RED);
             } else {
                 ballTags[i].setText(tag(m.league));
@@ -667,46 +666,38 @@ final class HomeWidgets {
         long fetchedAt = ours ? prefs.getLong(PREF_FETCHED_AT, 0) : 0;
         long triedAt = prefs.getLong(PREF_TRIED_AT, 0);
         List<Match> cached = ours ? cachedMatches() : Collections.<Match>emptyList();
-        boolean fotmob = !FootballSource.GEMINI.equals(source);
         // Fixtures saved by an older version carry no FotMob status (and may hold a score from mid-match):
         // fetch them again once, at once, whatever their age.
-        if (fotmob && !cached.isEmpty()) {
+        if (!cached.isEmpty()) {
             boolean anyStatus = false;
             for (Match m : cached) anyStatus |= m.hasStatus;
             if (!anyStatus) fetchedAt = 0;
         }
-        // FotMob says a match is in play, or its kick-off has passed and FotMob has not yet said it started.
-        boolean inPlay = false;
-        if (fotmob) {
-            for (Match m : cached) {
-                if (!m.hasStatus) continue;
-                boolean playing = m.phase(now) == 1;
-                boolean kickedOff = !m.started && !m.finished && !m.noTime && !now.isBefore(m.start)
-                        && now.isBefore(m.start.plus(Duration.ofHours(3)));
-                if (playing || kickedOff) inPlay = true;
-            }
+        // A match that should be over by now but FotMob has not yet marked finished: its result is due.
+        boolean awaitingResult = false;
+        for (Match m : cached) {
+            if (!m.hasStatus || m.finished || m.noTime) continue;
+            if (!now.isBefore(m.start.plus(FootballSource.EXPECTED_LENGTH))
+                    && now.isBefore(m.start.plus(IN_PLAY_MAX))) awaitingResult = true;
         }
-        // A failed attempt backs off for half an hour, but only a minute while a match is on.
-        long retry = inPlay ? 60_000L : RETRY_MS;
-        if (t - triedAt < retry && triedAt > fetchedAt) return;
+        if (t - triedAt < RETRY_MS && triedAt > fetchedAt && !(awaitingResult && t - triedAt >= RESULT_EVERY_MS)) return;
         boolean due;
         if (fetchedAt == 0) {
             due = true;
-        } else if (!fotmob) {
-            due = t - fetchedAt >= GEMINI_EVERY_MS;
-            for (Match m : cached) {
-                // Half an hour after a match ends, ask once more for its result and what comes next.
-                long after = m.start.plus(LIVE).plusSeconds(1800).toEpochMilli();
-                if (after <= t && after > fetchedAt) due = true;
-            }
         } else {
             long every = FOTMOB_EVERY_MS;
             for (Match m : cached) {
-                if (m.phase(now) != 2 && m.start.isBefore(now.plus(Duration.ofHours(3)))) every = NEAR_MATCH_MS;
+                if (m.phase(now) == 0 && m.start.isAfter(now) && m.start.isBefore(now.plus(Duration.ofHours(3)))) {
+                    every = NEAR_MATCH_MS;
+                }
             }
-            if (inPlay) every = resumed ? RESUME_AFTER_MS : IN_PLAY_EVERY_MS;
+            if (awaitingResult) every = Math.min(every, RESULT_EVERY_MS);
             due = t - fetchedAt >= every;
-            // Just after FotMob marked a match finished: a few more fetches while the form and table catch up.
+            // While a match is on, nothing is fetched until its result is due (no live score).
+            if (!awaitingResult) {
+                for (Match m : cached) if (m.phase(now) == 1) due = false;
+            }
+            // Just after FotMob marked a match finished: a couple more fetches while the form and table catch up.
             if (t < prefs.getLong(PREF_SETTLE_UNTIL, 0) && t - fetchedAt >= SETTLE_EVERY_MS) due = true;
         }
         if (!due) return;
@@ -719,7 +710,7 @@ final class HomeWidgets {
             String body = null;
             String error = null;
             try {
-                body = FootballSource.fetch(app, source, teamId, teamName);
+                body = FootballSource.fetch(app, teamId);
             } catch (Exception e) {
                 error = e.getMessage() == null ? "Gagal memuat jadwal" : e.getMessage();
             }
@@ -1038,10 +1029,10 @@ final class HomeWidgets {
                 text(r, "fullDay", "Selesai");
                 countdown.setText("");
             } else if (live) {
-                time.setText(m.score.isEmpty() ? "LIVE" : m.score.replace("-", " - "));
+                time.setText("LIVE");
                 time.setTextColor(MonthView.RED);
                 text(r, "fullDay", "Sedang berlangsung");
-                countdown.setText("\u25CF " + m.liveLabel());
+                countdown.setText("\u25CF Skor setelah laga selesai");
                 countdown.setTextColor(MonthView.RED);
                 ballLive = true;
             } else {
