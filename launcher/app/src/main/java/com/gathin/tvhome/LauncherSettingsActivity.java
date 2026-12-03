@@ -445,7 +445,10 @@ public final class LauncherSettingsActivity extends Activity {
                 : "Jadwal terakhir diambil " + java.time.Instant.ofEpochMilli(at).atZone(java.time.ZoneId.systemDefault())
                 .format(java.time.format.DateTimeFormatter.ofPattern("EEEE d MMM, HH.mm", new java.util.Locale("id", "ID"))) + ".");
         if (!error.isEmpty()) hint.append("\nPercobaan terakhir gagal: ").append(error);
-        hint.append("\nSaat laga berlangsung kartu menulis LIVE; skor muncul setelah laga selesai.");
+        if (at != 0 && choices.getBoolean(FootballSource.PREF_BACKUP, false)) {
+            hint.append("\nFotMob tidak bisa dibuka; dipakai sumber cadangan TheSportsDB (tanpa klasemen dan form).");
+        }
+        hint.append("\nDiambil jam 00.00, 12.00 dan setelah laga selesai. Saat laga berlangsung kartu menulis LIVE.");
         footballHint.setText(hint);
     }
 

@@ -475,16 +475,18 @@ final class HomeWidgets {
     private static final String PREF_FETCHED_AT = "football_fetched_v2";
     private static final String PREF_TRIED_AT = "football_tried_v2";
     /**
-     * FotMob: every 6 hours, and every hour in the 3 hours before a kick-off (a moved time). Nothing while a
-     * match is in play: the card just says it is on. From the expected end (FootballSource.EXPECTED_LENGTH
-     * after kick-off) every 15 minutes until FotMob marks it finished, for the result; then twice more a few
-     * minutes apart while the form and table catch up.
+     * When the fixtures are fetched. Entering Home only compares the time of the last fetch (saved with it)
+     * against this schedule; nothing goes online unless one of these has passed since:
+     * <ul>
+     * <li>00.00 or 12.00 (local time), once each;</li>
+     * <li>a match's expected end (FootballSource.EXPECTED_LENGTH after kick-off) while its result is not in:
+     *     once, then again RESULT_EVERY_MS apart, at most RESULT_TRIES times;</li>
+     * <li>the very first time, after a team change, or "Perbarui jadwal sekarang".</li>
+     * </ul>
+     * A failed attempt waits RETRY_MS. Nothing is fetched while a match is on: the card just says LIVE.
      */
-    private static final long FOTMOB_EVERY_MS = 6 * 3600_000L;
-    private static final long NEAR_MATCH_MS = 60 * 60_000L;
     private static final long RESULT_EVERY_MS = 15 * 60_000L;
-    private static final long SETTLE_EVERY_MS = 4 * 60_000L;
-    private static final long SETTLE_FOR_MS = 9 * 60_000L;
+    private static final int RESULT_TRIES = 4;
     private static final String PREF_SETTLE_UNTIL = "football_settle_until";
     /** A match FotMob still calls in play this long after kick-off is taken as over (stale data, TV was off). */
     private static final Duration IN_PLAY_MAX = Duration.ofHours(4);
@@ -560,7 +562,7 @@ final class HomeWidgets {
     static void forgetMatches(Context context) {
         context.getSharedPreferences(Config.SETTINGS_NAME, Context.MODE_PRIVATE).edit()
                 .remove(PREF_MATCHES).remove(PREF_MATCHES_KEY).remove(PREF_FETCHED_AT).remove(PREF_TRIED_AT)
-                .remove(PREF_SETTLE_UNTIL)
+                .remove(PREF_SETTLE_UNTIL).remove(FootballSource.PREF_BACKUP)
                 .remove(FootballSource.PREF_ERROR).apply();
     }
 
@@ -673,32 +675,16 @@ final class HomeWidgets {
             for (Match m : cached) anyStatus |= m.hasStatus;
             if (!anyStatus) fetchedAt = 0;
         }
-        // A match that should be over by now but FotMob has not yet marked finished: its result is due.
-        boolean awaitingResult = false;
+        if (t - triedAt < RETRY_MS && triedAt > fetchedAt) return;   // the last attempt failed: wait a while
+        boolean due = fetchedAt == 0 || fetchedAt < lastSlot(now);
+        // A match that should be over by now with no result yet: once at its expected end, then a few more
+        // times RESULT_EVERY_MS apart.
         for (Match m : cached) {
             if (!m.hasStatus || m.finished || m.noTime) continue;
-            if (!now.isBefore(m.start.plus(FootballSource.EXPECTED_LENGTH))
-                    && now.isBefore(m.start.plus(IN_PLAY_MAX))) awaitingResult = true;
-        }
-        if (t - triedAt < RETRY_MS && triedAt > fetchedAt && !(awaitingResult && t - triedAt >= RESULT_EVERY_MS)) return;
-        boolean due;
-        if (fetchedAt == 0) {
-            due = true;
-        } else {
-            long every = FOTMOB_EVERY_MS;
-            for (Match m : cached) {
-                if (m.phase(now) == 0 && m.start.isAfter(now) && m.start.isBefore(now.plus(Duration.ofHours(3)))) {
-                    every = NEAR_MATCH_MS;
-                }
-            }
-            if (awaitingResult) every = Math.min(every, RESULT_EVERY_MS);
-            due = t - fetchedAt >= every;
-            // While a match is on, nothing is fetched until its result is due (no live score).
-            if (!awaitingResult) {
-                for (Match m : cached) if (m.phase(now) == 1) due = false;
-            }
-            // Just after FotMob marked a match finished: a couple more fetches while the form and table catch up.
-            if (t < prefs.getLong(PREF_SETTLE_UNTIL, 0) && t - fetchedAt >= SETTLE_EVERY_MS) due = true;
+            long end = m.start.plus(FootballSource.EXPECTED_LENGTH).toEpochMilli();
+            long last = end + (RESULT_TRIES - 1) * RESULT_EVERY_MS;
+            if (t < end || t > last + RESULT_EVERY_MS) continue;
+            if (fetchedAt < end || (t - fetchedAt >= RESULT_EVERY_MS && fetchedAt <= last)) due = true;
         }
         if (!due) return;
         fetching = true;
@@ -710,7 +696,7 @@ final class HomeWidgets {
             String body = null;
             String error = null;
             try {
-                body = FootballSource.fetch(app, teamId);
+                body = FootballSource.fetch(app, teamId, teamName);
             } catch (Exception e) {
                 error = e.getMessage() == null ? "Gagal memuat jadwal" : e.getMessage();
             }
@@ -720,13 +706,8 @@ final class HomeWidgets {
                 fetching = false;
                 if (!key.equals(cacheKey())) return;   // team or source changed meanwhile
                 if (result != null) {
-                    long settleUntil = prefs.getLong(PREF_SETTLE_UNTIL, 0);
-                    if (justFinished(cached, parse(result, teamId))) {
-                        settleUntil = System.currentTimeMillis() + SETTLE_FOR_MS;
-                    }
                     prefs.edit().putString(PREF_MATCHES, result).putString(PREF_MATCHES_KEY, key)
                             .putLong(PREF_FETCHED_AT, System.currentTimeMillis())
-                            .putLong(PREF_SETTLE_UNTIL, settleUntil)
                             .remove(FootballSource.PREF_ERROR).apply();
                 } else {
                     prefs.edit().putString(FootballSource.PREF_ERROR, message).apply();
@@ -734,6 +715,14 @@ final class HomeWidgets {
                 if (!activity.isFinishing()) updateFootball(Instant.now());
             });
         });
+    }
+
+    /** The latest 00.00 or 12.00 at or before {@code now}, in the TV's time zone. */
+    static long lastSlot(Instant now) {
+        ZonedDateTime local = now.atZone(ZoneId.systemDefault());
+        ZonedDateTime slot = local.toLocalDate().atStartOfDay(ZoneId.systemDefault());
+        if (local.getHour() >= 12) slot = slot.plusHours(12);
+        return slot.toInstant().toEpochMilli();
     }
 
     /** A match that was not finished in the old fixtures and is in the new ones (matched by kick-off time). */

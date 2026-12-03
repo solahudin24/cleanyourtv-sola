@@ -72,9 +72,176 @@ final class FootballSource {
                 : "https://images.fotmob.com/image_resources/logo/teamlogo/" + fotmobTeamId + "_small.png";
     }
 
-    /** The team's fixtures, or an exception with a message fit for the settings screen. */
-    static String fetch(Context c, String teamId) throws Exception {
-        return fotmob(teamId);
+    /** Set when the last fixtures came from the backup source, for the settings screen. */
+    static final String PREF_BACKUP = "football_backup";
+    private static final String PREF_TSDB_IDS = "football_tsdb_ids";
+    private static final String TSDB = "https://www.thesportsdb.com/api/v1/json/123/";
+
+    /**
+     * The team's fixtures from FotMob; if FotMob cannot be read, from TheSportsDB (last and next matches, no
+     * table or form). Throws, with a message fit for the settings screen, when neither works.
+     */
+    static String fetch(Context c, String teamId, String teamName) throws Exception {
+        try {
+            String out = fotmob(teamId);
+            prefs(c).edit().putBoolean(PREF_BACKUP, false).apply();
+            return out;
+        } catch (Exception fotmobFailed) {
+            try {
+                String out = sportsDb(c, teamId, teamName);
+                prefs(c).edit().putBoolean(PREF_BACKUP, true).apply();
+                return out;
+            } catch (Exception ignored) {
+                throw fotmobFailed;
+            }
+        }
+    }
+
+    // ---- TheSportsDB, the backup ------------------------------------------------------------------
+
+    /**
+     * The backup: TheSportsDB's free key. Its "next" and "last" give one match each, with the competition and
+     * round; whole rounds around those (eventsround) give the team's other matches. A competition it does
+     * not cover (the ASEAN Club Championship) is simply missing.
+     */
+    private static String sportsDb(Context c, String teamId, String teamName) throws Exception {
+        String id = sportsDbId(c, teamId, teamName);
+        JSONArray next = new JSONObject(get(TSDB + "eventsnext.php?id=" + id, 1 << 20)).optJSONArray("events");
+        Thread.sleep(2100);
+        JSONArray last = new JSONObject(get(TSDB + "eventslast.php?id=" + id, 1 << 20)).optJSONArray("results");
+        // the rounds to read: the next match's and the two after it, the last match's and the two after it
+        java.util.LinkedHashSet<String> rounds = new java.util.LinkedHashSet<>();
+        for (JSONArray list : new JSONArray[]{next, last}) {
+            for (int i = 0; list != null && i < list.length(); i++) {
+                JSONObject e = list.getJSONObject(i);
+                String league = e.optString("idLeague");
+                String season = e.optString("strSeason");
+                int round = e.optInt("intRound", -1);
+                if (!league.matches("\\d+") || round < 0 || season.isEmpty()) continue;
+                for (int r = round; r <= round + 2; r++) rounds.add(league + "|" + r + "|" + season);
+            }
+        }
+        java.util.LinkedHashMap<String, JSONObject> byId = new java.util.LinkedHashMap<>();
+        for (JSONArray list : new JSONArray[]{last, next}) {
+            for (int i = 0; list != null && i < list.length(); i++) byId.put(list.getJSONObject(i).optString("idEvent"), list.getJSONObject(i));
+        }
+        for (String key : rounds) {
+            String[] k = key.split("\\|");
+            Thread.sleep(2100);   // the free key allows about 30 requests a minute
+            try {
+                JSONArray events = new JSONObject(get(TSDB + "eventsround.php?id=" + k[0] + "&r=" + k[1] + "&s="
+                        + URLEncoder.encode(k[2], "UTF-8"), 1 << 20)).optJSONArray("events");
+                for (int i = 0; events != null && i < events.length(); i++) {
+                    JSONObject e = events.getJSONObject(i);
+                    if (id.equals(e.optString("idHomeTeam")) || id.equals(e.optString("idAwayTeam"))) {
+                        byId.put(e.optString("idEvent"), e);
+                    }
+                }
+            } catch (Exception ignored) {
+                // one round missing still leaves the rest
+            }
+        }
+        Instant now = Instant.now();
+        List<JSONObject> played = new ArrayList<>();
+        List<JSONObject> ahead = new ArrayList<>();
+        for (JSONObject e : byId.values()) {
+            Instant start = tsdbStart(e);
+            if (start == null) continue;
+            String state = e.optString("strStatus");
+            if ("Postponed".equalsIgnoreCase(state) || "Cancelled".equalsIgnoreCase(state)) continue;
+            boolean finished = state.equals("FT") || state.equals("AET") || state.equals("PEN")
+                    || state.equalsIgnoreCase("Match Finished");
+            boolean started = finished || (!state.isEmpty() && !state.equals("NS") && !state.equalsIgnoreCase("Not Started"));
+            boolean home = id.equals(e.optString("idHomeTeam"));
+            JSONObject o = new JSONObject();
+            o.put("idEvent", "tsdb-" + e.optString("idEvent"));
+            o.put("strTimestamp", start.toString());
+            o.put("idHomeTeam", home ? teamId : "tsdb-" + e.optString("idHomeTeam"));
+            o.put("idAwayTeam", home ? "tsdb-" + e.optString("idAwayTeam") : teamId);
+            o.put("strHomeTeam", e.optString("strHomeTeam"));
+            o.put("strAwayTeam", e.optString("strAwayTeam"));
+            o.put("strHomeTeamBadge", home ? badge(teamId) : HomeWidgets.clean(e.optString("strHomeTeamBadge")));
+            o.put("strAwayTeamBadge", home ? HomeWidgets.clean(e.optString("strAwayTeamBadge")) : badge(teamId));
+            o.put("strLeague", e.optString("strLeague"));
+            o.put("fmStatus", true);
+            o.put("fmStarted", started);
+            o.put("fmFinished", finished);
+            o.put("liveText", "");
+            String hs = HomeWidgets.clean(e.optString("intHomeScore"));
+            String as = HomeWidgets.clean(e.optString("intAwayScore"));
+            if (finished && !hs.isEmpty() && !as.isEmpty()) {
+                o.put("intHomeScore", hs);
+                o.put("intAwayScore", as);
+            }
+            if (finished) played.add(o);
+            else if (start.plus(Duration.ofHours(5)).isAfter(now)) ahead.add(o);
+        }
+        java.util.Comparator<JSONObject> byStart = (a, b) -> a.optString("strTimestamp").compareTo(b.optString("strTimestamp"));
+        Collections.sort(played, byStart);
+        Collections.sort(ahead, byStart);
+        if (played.isEmpty() && ahead.isEmpty()) throw new java.io.IOException("no matches");
+        List<JSONObject> out = new ArrayList<>();
+        JSONObject summary = new JSONObject();
+        if (!played.isEmpty()) {
+            JSONObject l = played.get(played.size() - 1);
+            out.add(l);
+            boolean home = teamId.equals(l.optString("idHomeTeam"));
+            int hs = l.optInt("intHomeScore", -1), as = l.optInt("intAwayScore", -1);
+            if (hs >= 0 && as >= 0) {
+                int ours = home ? hs : as, theirs = home ? as : hs;
+                summary.put("lastResult", ours > theirs ? "W" : ours < theirs ? "L" : "D");
+                summary.put("lastScore", ours + "-" + theirs);
+                summary.put("lastOpponent", home ? l.optString("strAwayTeam") : l.optString("strHomeTeam"));
+                summary.put("lastStartMs", Instant.parse(l.optString("strTimestamp")).toEpochMilli());
+            }
+        }
+        for (int i = 0; i < ahead.size() && i < 3; i++) out.add(ahead.get(i));
+        return wrap(out, summary);
+    }
+
+    /** TheSportsDB's kick-off, in UTC. */
+    private static Instant tsdbStart(JSONObject e) {
+        try {
+            String ts = HomeWidgets.clean(e.optString("strTimestamp"));
+            if (!ts.isEmpty()) {
+                if (ts.endsWith("Z")) return Instant.parse(ts);
+                if (ts.contains("+")) return java.time.OffsetDateTime.parse(ts).toInstant();
+                return LocalDateTime.parse(ts).toInstant(java.time.ZoneOffset.UTC);
+            }
+            String date = HomeWidgets.clean(e.optString("dateEvent"));
+            String time = HomeWidgets.clean(e.optString("strTime"));
+            if (date.isEmpty() || time.isEmpty()) return null;
+            return LocalDateTime.parse(date + "T" + (time.length() > 8 ? time.substring(0, 8) : time))
+                    .toInstant(java.time.ZoneOffset.UTC);
+        } catch (RuntimeException ex) {
+            return null;
+        }
+    }
+
+    /** The team's TheSportsDB id, found by name once and remembered per FotMob id. */
+    private static String sportsDbId(Context c, String teamId, String teamName) throws Exception {
+        SharedPreferences p = prefs(c);
+        JSONObject ids = new JSONObject(p.getString(PREF_TSDB_IDS, "{}"));
+        String known = ids.optString(teamId);
+        if (known.matches("\\d+")) return known;
+        String found = "";
+        for (String term : new String[]{teamName, teamName.replaceAll("(?i)\\b(FC|F\\.C\\.|SC|CF)\\b", "").trim()}) {
+            JSONArray teams = new JSONObject(get(TSDB + "searchteams.php?t="
+                    + URLEncoder.encode(term.replace(' ', '_'), "UTF-8"), 1 << 20)).optJSONArray("teams");
+            for (int i = 0; teams != null && i < teams.length(); i++) {
+                JSONObject t = teams.getJSONObject(i);
+                if ("Soccer".equalsIgnoreCase(t.optString("strSport")) && t.optString("idTeam").matches("\\d+")) {
+                    found = t.optString("idTeam");
+                    break;
+                }
+            }
+            if (!found.isEmpty()) break;
+            Thread.sleep(2100);
+        }
+        if (found.isEmpty()) throw new java.io.IOException("team not on TheSportsDB");
+        ids.put(teamId, found);
+        p.edit().putString(PREF_TSDB_IDS, ids.toString()).apply();
+        return found;
     }
 
     /**
