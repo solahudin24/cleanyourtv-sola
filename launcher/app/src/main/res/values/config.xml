@@ -533,5 +533,5 @@
     <string name="football_team_name" translatable="false">Persib Bandung</string>
     <!-- The sola-bola cache (a Cloudflare Worker) the TV asks instead of FotMob, without a trailing slash, e.g.
          https://sola-bola.example.workers.dev. Empty: the TV reads FotMob (TheSportsDB as backup) itself. -->
-    <string name="football_cache_url" translatable="false"></string>
+    <string name="football_cache_url" translatable="false">https://sola-bola.solafootball.workers.dev</string>
 </resources>
