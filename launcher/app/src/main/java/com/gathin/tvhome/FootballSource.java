@@ -82,6 +82,18 @@ final class FootballSource {
      * table or form). Throws, with a message fit for the settings screen, when neither works.
      */
     static String fetch(Context c, String teamId, String teamName) throws Exception {
+        String cache = cacheUrl(c);
+        if (!cache.isEmpty()) {
+            try {
+                String body = get(cache + "/tim/" + teamId + "?nama=" + URLEncoder.encode(teamName, "UTF-8"), 1 << 20);
+                JSONObject o = new JSONObject(body);
+                if (o.optJSONArray("events") == null) throw new java.io.IOException("no events");
+                prefs(c).edit().putBoolean(PREF_BACKUP, "thesportsdb".equals(o.optString("source"))).apply();
+                return body;
+            } catch (Exception cacheFailed) {
+                // the cache is down: the TV asks FotMob itself, as before
+            }
+        }
         try {
             String out = fotmob(teamId);
             prefs(c).edit().putBoolean(PREF_BACKUP, false).apply();
@@ -491,6 +503,32 @@ final class FootballSource {
             // a partial summary is still useful; the card hides what is missing
         }
         return out;
+    }
+
+    /** The sola-bola cache's address from config.xml, or "" when the TV reads FotMob itself. */
+    static String cacheUrl(Context c) {
+        String url = c.getString(R.string.football_cache_url).trim();
+        while (url.endsWith("/")) url = url.substring(0, url.length() - 1);
+        return url.startsWith("https://") ? url : "";
+    }
+
+    /** Teams whose name matches {@code term}, through the cache when there is one. */
+    static List<String[]> searchTeams(Context c, String term) throws Exception {
+        String cache = cacheUrl(c);
+        if (!cache.isEmpty()) {
+            try {
+                JSONArray found = new JSONArray(get(cache + "/cari?q=" + URLEncoder.encode(term, "UTF-8").replace("+", "%20"), 1 << 20));
+                List<String[]> out = new ArrayList<>();
+                for (int i = 0; i < found.length(); i++) {
+                    JSONObject t = found.getJSONObject(i);
+                    if (t.optString("id").matches("\\d+")) out.add(new String[]{t.optString("id"), t.optString("name"), t.optString("league")});
+                }
+                return out;
+            } catch (Exception cacheFailed) {
+                // fall through to FotMob
+            }
+        }
+        return searchTeams(term);
     }
 
     /** Teams whose name matches {@code term}: {id, name, league} each. */

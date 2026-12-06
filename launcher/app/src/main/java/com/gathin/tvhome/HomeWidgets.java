@@ -486,6 +486,7 @@ final class HomeWidgets {
      * A failed attempt waits RETRY_MS. Nothing is fetched while a match is on: the card just says LIVE.
      */
     private static final long RESULT_EVERY_MS = 15 * 60_000L;
+    private static final long CACHE_EVERY_MS = 3 * 3600_000L;
     private static final int RESULT_TRIES = 4;
     private static final String PREF_SETTLE_UNTIL = "football_settle_until";
     /** A match FotMob still calls in play this long after kick-off is taken as over (stale data, TV was off). */
@@ -676,7 +677,10 @@ final class HomeWidgets {
             if (!anyStatus) fetchedAt = 0;
         }
         if (t - triedAt < RETRY_MS && triedAt > fetchedAt) return;   // the last attempt failed: wait a while
-        boolean due = fetchedAt == 0 || fetchedAt < lastSlot(now);
+        // Through the sola-bola cache a check is cheap (a few KB, no FotMob behind it): every CACHE_EVERY_MS.
+        // Reading FotMob directly: at 00.00 and 12.00 only.
+        boolean due = fetchedAt == 0 || (FootballSource.cacheUrl(activity).isEmpty()
+                ? fetchedAt < lastSlot(now) : t - fetchedAt >= CACHE_EVERY_MS);
         // A match that should be over by now with no result yet: once at its expected end, then a few more
         // times RESULT_EVERY_MS apart.
         for (Match m : cached) {

@@ -54,7 +54,7 @@ final class TeamPicker {
         Thread t = new Thread(() -> {
             List<String[]> teams = null;
             try {
-                teams = FootballSource.searchTeams(term);
+                teams = FootballSource.searchTeams(activity, term);
             } catch (Exception ignored) {
                 teams = null;
             }
