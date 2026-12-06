@@ -5,7 +5,7 @@ Launcher Android TV / Google TV bergaya Apple TV, berbasis [CleanYourTV](https:/
 - Kartu **jadwal sholat** (lokasi dipilih dari kode pos, dihitung langsung di TV)
 - **Pengingat adzan**: banner di atas aplikasi apa pun, bisa dengan suara adzan
 - **Kalender** dengan tanggal Hijriah
-- **Jadwal bola** tim favorit (dari FotMob)
+- **Jadwal bola** tim favorit
 - Gaya kartu kaca buram, dan tiap kartu bisa disembunyikan
 
 Butuh TV Android 8 ke atas, dan sebuah HP Android (pakai Termux) atau komputer untuk menjalankan adb. Cukup sekali saat memasang.
@@ -132,7 +132,7 @@ Buka **Launcher settings** dari Home. Tiap kelompok adalah satu baris: tekan **O
 - **Tampilan**: tema, menu tile (tahan OK untuk pindah atau sembunyikan aplikasi), dan App library (daftar semua aplikasi). Jumlah aplikasi per baris (bawaan 6), baris di bawah dock, dock, format jam, dan animasi ada di bagian atas halaman. Pilihanmu tetap dipakai walau kamu ganti tema; tekan **Ikuti tema** kalau ingin kembali ke susunan asli tema.
 - **Kartu sholat**: tampil/sembunyi, **Tampilan** (*Daftar waktu*, *Jam besar*, atau *Ringkas*), lokasi, dan **koreksi waktu**. Lokasi dicari dari kode pos: TV mengunduh satu berkas kecil untuk kode itu (butuh internet hanya saat mencari lokasi; jadwalnya sendiri dihitung tanpa internet). Datanya dari [kodepos-data](https://github.com/solahudin24/kodepos-data), yang bersumber dari [sooluh/kodepos](https://github.com/sooluh/kodepos) (Apache 2.0). Koreksi waktu membuka kotak berisi lima waktu: tekan kiri/kanan di remote untuk mengurangi/menambah per menit, OK untuk kembali ke 0 (berguna untuk menyamakan dengan masjid setempat, atau Subuh +8 menit untuk jadwal Malaysia/Muhammadiyah).
 - **Pengingat adzan**: mode (banner / nada / suara adzan), waktu sholat mana yang diingatkan, pilihan suara adzan dan suara Subuh, dan tombol **Tes pengingat sekarang**. File adzan hanya diputar di mode **Banner + suara adzan**.
-- **Kartu bola**: tampil/sembunyi, **Tampilan** (*Ringkas* atau *Lengkap*: peringkat liga, lima hasil terakhir, hitung mundur ke laga berikutnya; ), dan tim favorit. Jadwal diambil dari FotMob di latar belakang, tanpa pengaturan. Saat laga berlangsung kartu menulis LIVE; skor akhir muncul setelah laga selesai.
+- **Kartu bola**: tampil/sembunyi, **Tampilan** (*Ringkas* atau *Lengkap*: peringkat liga, lima hasil terakhir, hitung mundur ke laga berikutnya; ), dan tim favorit. Jadwal diambil di latar belakang, tanpa pengaturan. Saat laga berlangsung kartu menulis LIVE; skor akhir muncul setelah laga selesai.
 - **Tata letak kartu**: **Tampilan kaca**, ketebalan latar, tampil/sembunyi kartu kalender, urutan kartu, **Lebarkan kartu**, dan **Sejajarkan tinggi kartu** (On menyamakan tinggi semua kartu, Off membiarkan tiap kartu setinggi isinya). Kalau Lebarkan kartu dimatikan, tiap kartu tetap berukuran normal dan bisa ditaruh di kiri, tengah, atau kanan (rapi kalau cuma satu atau dua kartu yang tampil).
 
 Pengingat adzan hanya bunyi saat TV menyala. Tekan **Home** untuk menghentikan adzan yang sedang diputar.
@@ -147,8 +147,8 @@ adb shell pm uninstall com.gathin.tvhome
 ## Catatan
 
 - **Xiaomi Mi TV baru** (sebagian model) hanya mengizinkan launcher tertentu jadi Home: perintah di langkah 4 terlihat berhasil, tapi tombol Home tetap membuka launcher Xiaomi. Kalau itu terjadi, jalankan perintah "Kembali ke launcher bawaan" di atas. Mi TV 4A sudah dicoba dan aman.
-- Data jadwal bola dibaca dari halaman web FotMob (tidak resmi), jadi suatu saat bisa berhenti kalau FotMob mengubah situsnya.
-- Lokasi sholat dan tim favorit disimpan di TV-mu sendiri, tidak dikirim ke mana pun selain ke layanan yang dipakai (FotMob dan pencarian kode pos).
+- Data jadwal bola berasal dari sumber tidak resmi, jadi suatu saat bisa berhenti atau kurang lengkap.
+- Lokasi sholat dan tim favorit disimpan di TV-mu sendiri, tidak dikirim ke mana pun selain ke layanan yang dipakai (jadwal bola dan pencarian kode pos).
 
 ## Lisensi
 

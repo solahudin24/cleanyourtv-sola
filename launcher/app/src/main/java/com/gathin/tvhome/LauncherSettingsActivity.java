@@ -446,7 +446,7 @@ public final class LauncherSettingsActivity extends Activity {
                 .format(java.time.format.DateTimeFormatter.ofPattern("EEEE d MMM, HH.mm", new java.util.Locale("id", "ID"))) + ".");
         if (!error.isEmpty()) hint.append("\nPercobaan terakhir gagal: ").append(error);
         if (at != 0 && choices.getBoolean(FootballSource.PREF_BACKUP, false)) {
-            hint.append("\nFotMob tidak bisa dibuka; dipakai sumber cadangan TheSportsDB (tanpa klasemen dan form).");
+            hint.append("\nSumber utama tidak bisa dibuka; dipakai sumber cadangan (tanpa klasemen dan form).");
         }
         hint.append("\nDiambil jam 00.00, 12.00 dan setelah laga selesai. Saat laga berlangsung kartu menulis LIVE.");
         footballHint.setText(hint);

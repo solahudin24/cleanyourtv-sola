@@ -526,12 +526,12 @@
 
     <!-- Home widgets (HomeWidgets): a row above the dock with the next prayer (location chosen by postal code
          in Launcher settings, times computed on the TV), a month calendar with the Hijri date, and a football
-         team's fixtures from FotMob's web pages. -->
+         team's fixtures from the sola-bola cache. -->
     <bool name="home_widgets">true</bool>
-    <!-- The default team: its FotMob id and name (Launcher settings → Tim favorit changes it). Persib Bandung is 165196. -->
+    <!-- The default team: its id and name (Launcher settings → Tim favorit changes it). Persib Bandung is 165196. -->
     <string name="football_team_id" translatable="false">165196</string>
     <string name="football_team_name" translatable="false">Persib Bandung</string>
-    <!-- The sola-bola cache (a Cloudflare Worker) the TV asks instead of FotMob, without a trailing slash, e.g.
-         https://sola-bola.example.workers.dev. Empty: the TV reads FotMob (TheSportsDB as backup) itself. -->
+    <!-- The sola-bola cache (a Cloudflare Worker) the TV reads fixtures, team search and badges from, without
+         a trailing slash, e.g. https://sola-bola.example.workers.dev. Empty or unreachable: TheSportsDB only. -->
     <string name="football_cache_url" translatable="false">https://sola-bola.solafootball.workers.dev</string>
 </resources>

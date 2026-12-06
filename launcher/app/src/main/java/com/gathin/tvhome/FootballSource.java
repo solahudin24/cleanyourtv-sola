@@ -28,22 +28,18 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /**
- * The football card's fixtures, from FotMob. FotMob's data API now wants a signed header (x-mas) for the team
- * and match endpoints, so the same JSON is read from the public web pages instead: each page carries it in
- * its __NEXT_DATA__ script, in the same shape the API returned. Team search still uses the open suggest API.
- * The result is a small JSON ({"events": [...]}, TheSportsDB-style field names) that HomeWidgets caches and
- * draws. Everything here runs off the UI thread.
+ * The football card's fixtures: from the sola-bola cache (football_cache_url), with TheSportsDB as backup when
+ * the cache cannot be reached. The result is a small JSON ({"events": [...]}, TheSportsDB-style field names)
+ * that HomeWidgets caches and draws. Everything here runs off the UI thread.
  */
 final class FootballSource {
 
-    static final String FOTMOB = "fotmob";
+    static final String MAIN = "utama";
 
     static final String PREF_TEAM_ID = "football_fm_id";
     static final String PREF_TEAM_NAME = "football_fm_name";
     static final String PREF_TEAM_LEAGUE = "football_fm_league";
     static final String PREF_ERROR = "football_error";
-    private static final String FOTMOB_API = "https://www.fotmob.com/api/data/";
-    private static final String FOTMOB_WEB = "https://www.fotmob.com/";
 
     private FootballSource() {
     }
@@ -52,9 +48,9 @@ final class FootballSource {
         return c.getSharedPreferences(Config.SETTINGS_NAME, Context.MODE_PRIVATE);
     }
 
-    /** The only source now; kept as a value so the cache key stays what it was. */
+    /** Part of the fixtures' cache key. */
     static String source(Context c) {
-        return FOTMOB;
+        return MAIN;
     }
 
     static String teamId(Context c) {
@@ -67,9 +63,10 @@ final class FootballSource {
         return name.isEmpty() ? c.getString(R.string.football_team_name).trim() : name;
     }
 
-    static String badge(String fotmobTeamId) {
-        return fotmobTeamId == null || !fotmobTeamId.matches("\\d+") ? ""
-                : "https://images.fotmob.com/image_resources/logo/teamlogo/" + fotmobTeamId + "_small.png";
+    /** The team's badge, served by the cache; "" without one. */
+    static String badge(Context c, String teamId) {
+        String cache = cacheUrl(c);
+        return cache.isEmpty() || teamId == null || !teamId.matches("\\d+") ? "" : cache + "/logo/" + teamId + ".png";
     }
 
     /** Set when the last fixtures came from the backup source, for the settings screen. */
@@ -78,7 +75,7 @@ final class FootballSource {
     private static final String TSDB = "https://www.thesportsdb.com/api/v1/json/123/";
 
     /**
-     * The team's fixtures from FotMob; if FotMob cannot be read, from TheSportsDB (last and next matches, no
+     * The team's fixtures from the cache; if it cannot be reached, from TheSportsDB (last and next matches, no
      * table or form). Throws, with a message fit for the settings screen, when neither works.
      */
     static String fetch(Context c, String teamId, String teamName) throws Exception {
@@ -91,21 +88,15 @@ final class FootballSource {
                 prefs(c).edit().putBoolean(PREF_BACKUP, "thesportsdb".equals(o.optString("source"))).apply();
                 return body;
             } catch (Exception cacheFailed) {
-                // the cache is down: the TV asks FotMob itself, as before
+                // the cache is down: TheSportsDB below
             }
         }
         try {
-            String out = fotmob(teamId);
-            prefs(c).edit().putBoolean(PREF_BACKUP, false).apply();
+            String out = sportsDb(c, teamId, teamName);
+            prefs(c).edit().putBoolean(PREF_BACKUP, true).apply();
             return out;
-        } catch (Exception fotmobFailed) {
-            try {
-                String out = sportsDb(c, teamId, teamName);
-                prefs(c).edit().putBoolean(PREF_BACKUP, true).apply();
-                return out;
-            } catch (Exception ignored) {
-                throw fotmobFailed;
-            }
+        } catch (Exception backupFailed) {
+            throw new Exception("Jadwal tidak bisa diambil");
         }
     }
 
@@ -172,8 +163,8 @@ final class FootballSource {
             o.put("idAwayTeam", home ? "tsdb-" + e.optString("idAwayTeam") : teamId);
             o.put("strHomeTeam", e.optString("strHomeTeam"));
             o.put("strAwayTeam", e.optString("strAwayTeam"));
-            o.put("strHomeTeamBadge", home ? badge(teamId) : HomeWidgets.clean(e.optString("strHomeTeamBadge")));
-            o.put("strAwayTeamBadge", home ? HomeWidgets.clean(e.optString("strAwayTeamBadge")) : badge(teamId));
+            o.put("strHomeTeamBadge", home ? badge(c, teamId) : HomeWidgets.clean(e.optString("strHomeTeamBadge")));
+            o.put("strAwayTeamBadge", home ? HomeWidgets.clean(e.optString("strAwayTeamBadge")) : badge(c, teamId));
             o.put("strLeague", e.optString("strLeague"));
             o.put("fmStatus", true);
             o.put("fmStarted", started);
@@ -230,7 +221,7 @@ final class FootballSource {
         }
     }
 
-    /** The team's TheSportsDB id, found by name once and remembered per FotMob id. */
+    /** The team's TheSportsDB id, found by name once and remembered per team id. */
     private static String sportsDbId(Context c, String teamId, String teamName) throws Exception {
         SharedPreferences p = prefs(c);
         JSONObject ids = new JSONObject(p.getString(PREF_TSDB_IDS, "{}"));
@@ -256,296 +247,25 @@ final class FootballSource {
         return found;
     }
 
-    /**
-     * The JSON a FotMob page embeds (its __NEXT_DATA__ script), at props.pageProps. The page is served to any
-     * browser, so it needs no signed header.
-     */
-    static JSONObject pageProps(String url, int limit) throws Exception {
-        String html = get(url, limit);
-        String marker = "id=\"__NEXT_DATA__\"";
-        int at = html.indexOf(marker);
-        int start = at < 0 ? -1 : html.indexOf('>', at);
-        int end = start < 0 ? -1 : html.indexOf("</script>", start);
-        if (end < 0) throw new java.io.IOException("no page data");
-        JSONObject props = new JSONObject(html.substring(start + 1, end)).optJSONObject("props");
-        JSONObject page = props == null ? null : props.optJSONObject("pageProps");
-        if (page == null) throw new java.io.IOException("no page data");
-        return page;
-    }
-
-    // ---- FotMob -----------------------------------------------------------------------------------
-
-    private static String fotmob(String teamId) throws Exception {
-        JSONObject team;
-        try {
-            // The fixtures tab redirects to the team's own slug; its data holds the same "team-<id>" object
-            // the old teams API returned.
-            JSONObject fallback = pageProps(FOTMOB_WEB + "teams/" + teamId + "/fixtures", 6 << 20).optJSONObject("fallback");
-            team = fallback == null ? null : fallback.optJSONObject("team-" + teamId);
-            if (team == null) throw new java.io.IOException("no team data");
-        } catch (Exception e) {
-            throw new Exception("FotMob tidak bisa dihubungi");
-        }
-        JSONObject fixtures = team.optJSONObject("fixtures");
-        JSONObject all = fixtures == null ? null : fixtures.optJSONObject("allFixtures");
-        JSONArray list = all == null ? null : all.optJSONArray("fixtures");
-        if (list == null) throw new Exception("FotMob tidak memberi jadwal untuk tim ini");
-        refreshLive(list);
-        Instant since = Instant.now().minus(Duration.ofHours(36));
-        List<JSONObject> out = new ArrayList<>();
-        for (int i = 0; i < list.length(); i++) {
-            JSONObject m = list.getJSONObject(i);
-            JSONObject status = m.optJSONObject("status");
-            JSONObject home = m.optJSONObject("home");
-            JSONObject away = m.optJSONObject("away");
-            if (status == null || home == null || away == null || status.optBoolean("cancelled")) continue;
-            Instant start;
-            try {
-                start = Instant.parse(status.optString("utcTime"));
-            } catch (RuntimeException e) {
-                continue;
-            }
-            if (start.isBefore(since)) continue;
-            JSONObject e = new JSONObject();
-            e.put("idEvent", "fm-" + m.optString("id"));
-            e.put("strTimestamp", start.toString());
-            String homeId = home.optString("id");
-            String awayId = away.optString("id");
-            e.put("idHomeTeam", homeId.equals(teamId) ? teamId : "fm-" + homeId);
-            e.put("idAwayTeam", awayId.equals(teamId) ? teamId : "fm-" + awayId);
-            e.put("strHomeTeam", home.optString("name"));
-            e.put("strAwayTeam", away.optString("name"));
-            e.put("strHomeTeamBadge", badge(homeId));
-            e.put("strAwayTeamBadge", badge(awayId));
-            JSONObject tournament = m.optJSONObject("tournament");
-            e.put("strLeague", tournament == null ? "" : tournament.optString("name"));
-            // FotMob's own word on where the match stands: the card goes by this, not by a guessed length.
-            e.put("fmStatus", true);
-            e.put("fmStarted", status.optBoolean("started"));
-            e.put("fmFinished", status.optBoolean("finished"));
-            e.put("liveText", liveText(status));
-            if (status.optBoolean("started")) {
-                String[] score = status.optString("scoreStr").split("-");
-                if (score.length == 2) {
-                    e.put("intHomeScore", score[0].trim());
-                    e.put("intAwayScore", score[1].trim());
-                } else {
-                    e.put("intHomeScore", home.optString("score"));
-                    e.put("intAwayScore", away.optString("score"));
-                }
-            }
-            out.add(e);
-            if (out.size() >= 12) break;
-        }
-        JSONObject summary = teamSummary(team, teamId);
-        applyLatestFinished(summary, list, teamId);
-        return wrap(out, summary);
-    }
-
-    /**
-     * The team page freezes a match's status at kick-off, so its final score shows late. No live score is
-     * followed: only once a match should be over (EXPECTED_LENGTH after kick-off) and the team page still has
-     * it unfinished is it read from its own match page, for the result. Whatever that page says replaces the
-     * status in the fixture; if it cannot be read, the team page's status stays as it was.
-     */
     /** About a match's length with half time and stoppage; the result is asked for no sooner. */
     static final Duration EXPECTED_LENGTH = Duration.ofMinutes(115);
 
-    static void refreshLive(JSONArray fixtures) {
-        Instant now = Instant.now();
-        for (int i = 0; i < fixtures.length(); i++) {
-            try {
-                JSONObject m = fixtures.getJSONObject(i);
-                JSONObject status = m.optJSONObject("status");
-                if (status == null || status.optBoolean("finished") || status.optBoolean("cancelled")) continue;
-                Instant start = Instant.parse(status.optString("utcTime"));
-                // Between the expected end and 5 hours after kick-off (extra time, delays, a TV that was off).
-                boolean shouldBeOver = !start.plus(EXPECTED_LENGTH).isAfter(now)
-                        && start.isAfter(now.minus(Duration.ofHours(5)));
-                if (!shouldBeOver) continue;
-                String id = m.optString("id");
-                if (!id.matches("\\d+")) continue;
-                JSONObject details = pageProps(FOTMOB_WEB + "match/" + id, 6 << 20);
-                JSONObject header = details.optJSONObject("header");
-                JSONObject live = header == null ? null : header.optJSONObject("status");
-                if (live == null) continue;
-                for (String key : new String[]{"started", "finished", "cancelled", "ongoing", "scoreStr", "liveTime",
-                        "halfs", "reason"}) {
-                    if (live.has(key)) status.put(key, live.get(key));
-                }
-            } catch (Exception ignored) {
-                // this match keeps the team page's status; the next poll tries again
-            }
-        }
-    }
-
-    /**
-     * The minute FotMob shows for a match in play ("67'", "45+2'"), or "HT" at half time; "" when it gives
-     * none. The field names are read loosely: whatever is missing just leaves the card saying LIVE.
-     */
-    static String liveText(JSONObject status) {
-        JSONObject reason = status.optJSONObject("reason");
-        String key = reason == null ? "" : reason.optString("shortKey");
-        JSONObject live = status.optJSONObject("liveTime");
-        // FotMob wraps the minute in invisible direction marks and a typographic apostrophe
-        String shortText = live == null ? "" : live.optString("short").replace("\u200E", "").replace("\u200F", "")
-                .replace('\u2019', '\'').trim();
-        if (key.startsWith("halftime") || "HT".equalsIgnoreCase(shortText)) return "HT";
-        // the match page marks the break by the first half having ended and the second not yet begun
-        JSONObject halfs = status.optJSONObject("halfs");
-        if (halfs != null && !status.optBoolean("finished") && !halfs.optString("firstHalfEnded").isEmpty()
-                && halfs.optString("secondHalfStarted").isEmpty() && halfs.optString("firstExtraHalfStarted").isEmpty()) {
-            return "HT";
-        }
-        return shortText;
-    }
-
-    /**
-     * FotMob fills the team's form a little after the fixture list. If the newest finished fixture is
-     * newer than the last form entry, the summary takes it from the fixture so "Terakhir" does not wait.
-     */
-    static void applyLatestFinished(JSONObject summary, JSONArray fixtures, String teamId) {
-        try {
-            JSONObject best = null;
-            Instant bestStart = null;
-            for (int i = 0; i < fixtures.length(); i++) {
-                JSONObject m = fixtures.getJSONObject(i);
-                JSONObject status = m.optJSONObject("status");
-                if (status == null || !status.optBoolean("finished") || status.optBoolean("cancelled")) continue;
-                Instant start;
-                try {
-                    start = Instant.parse(status.optString("utcTime"));
-                } catch (RuntimeException e) {
-                    continue;
-                }
-                if (bestStart == null || start.isAfter(bestStart)) {
-                    best = m;
-                    bestStart = start;
-                }
-            }
-            if (best == null) return;
-            String[] score = best.getJSONObject("status").optString("scoreStr").split("-");
-            if (score.length != 2) return;
-            JSONObject home = best.getJSONObject("home");
-            JSONObject away = best.getJSONObject("away");
-            boolean weHome = teamId.equals(home.optString("id"));
-            if (!weHome && !teamId.equals(away.optString("id"))) return;
-            int homeGoals = Integer.parseInt(score[0].trim());
-            int awayGoals = Integer.parseInt(score[1].trim());
-            int ours = weHome ? homeGoals : awayGoals;
-            int theirs = weHome ? awayGoals : homeGoals;
-            long formUntil = summary.optLong("lastStartMs", 0);
-            if (formUntil >= bestStart.toEpochMilli()) return;   // the form already has this match
-            String result = ours > theirs ? "W" : ours < theirs ? "L" : "D";
-            JSONArray form = summary.optJSONArray("form");
-            JSONArray next = new JSONArray();
-            if (form != null) {
-                for (int i = Math.max(0, form.length() - 4); i < form.length(); i++) next.put(form.get(i));
-            }
-            next.put(result);
-            summary.put("form", next);
-            summary.put("lastResult", result);
-            summary.put("lastScore", ours + "-" + theirs);
-            summary.put("lastOpponent", (weHome ? away : home).optString("name"));
-            summary.put("lastStartMs", bestStart.toEpochMilli());
-        } catch (Exception ignored) {
-            // the form from FotMob's own summary stays as it was
-        }
-    }
-
-    /**
-     * For the full football card: the league position and points, and the last five results with the most
-     * recent one spelled out. Whatever FotMob does not give is simply left out.
-     */
-    static JSONObject teamSummary(JSONObject team, String teamId) {
-        JSONObject out = new JSONObject();
-        try {
-            JSONArray tables = team.optJSONArray("table");
-            JSONObject data = tables == null || tables.length() == 0 ? null : tables.getJSONObject(0).optJSONObject("data");
-            JSONObject table = data == null ? null : data.optJSONObject("table");
-            JSONArray rows = table == null ? null : table.optJSONArray("all");
-            for (int i = 0; rows != null && i < rows.length(); i++) {
-                JSONObject r = rows.getJSONObject(i);
-                if (teamId.equals(r.optString("id"))) {
-                    out.put("rank", r.optInt("idx"));
-                    out.put("points", r.optInt("pts"));
-                    out.put("league", data.optString("leagueName"));
-                    break;
-                }
-            }
-            JSONObject overview = team.optJSONObject("overview");
-            JSONArray form = overview == null ? null : overview.optJSONArray("teamForm");
-            if (form != null && form.length() > 0) {
-                JSONArray results = new JSONArray();
-                for (int i = Math.max(0, form.length() - 5); i < form.length(); i++) {
-                    results.put(form.getJSONObject(i).optString("resultString"));
-                }
-                out.put("form", results);
-                JSONObject last = form.getJSONObject(form.length() - 1);
-                JSONObject tip = last.optJSONObject("tooltipText");
-                JSONObject home = last.optJSONObject("home");
-                JSONObject away = last.optJSONObject("away");
-                if (tip != null && home != null && away != null) {
-                    boolean weHome = home.optBoolean("isOurTeam") || teamId.equals(home.optString("id"));
-                    int ours = weHome ? tip.optInt("homeScore") : tip.optInt("awayScore");
-                    int theirs = weHome ? tip.optInt("awayScore") : tip.optInt("homeScore");
-                    try {
-                        out.put("lastStartMs", Instant.parse(last.getJSONObject("date").optString("utcTime")).toEpochMilli());
-                    } catch (RuntimeException | org.json.JSONException ignored) {
-                        // without the date the fixture list may replace "Terakhir" a little early; harmless
-                    }
-                    out.put("lastResult", last.optString("resultString"));
-                    out.put("lastScore", ours + "-" + theirs);
-                    out.put("lastOpponent", (weHome ? away : home).optString("name"));
-                }
-            }
-        } catch (Exception ignored) {
-            // a partial summary is still useful; the card hides what is missing
-        }
-        return out;
-    }
-
-    /** The sola-bola cache's address from config.xml, or "" when the TV reads FotMob itself. */
+    /** The sola-bola cache's address from config.xml, or "" when none is set. */
     static String cacheUrl(Context c) {
         String url = c.getString(R.string.football_cache_url).trim();
         while (url.endsWith("/")) url = url.substring(0, url.length() - 1);
         return url.startsWith("https://") ? url : "";
     }
 
-    /** Teams whose name matches {@code term}, through the cache when there is one. */
+    /** Teams whose name matches {@code term}, from the cache: {id, name, league} each. */
     static List<String[]> searchTeams(Context c, String term) throws Exception {
         String cache = cacheUrl(c);
-        if (!cache.isEmpty()) {
-            try {
-                JSONArray found = new JSONArray(get(cache + "/cari?q=" + URLEncoder.encode(term, "UTF-8").replace("+", "%20"), 1 << 20));
-                List<String[]> out = new ArrayList<>();
-                for (int i = 0; i < found.length(); i++) {
-                    JSONObject t = found.getJSONObject(i);
-                    if (t.optString("id").matches("\\d+")) out.add(new String[]{t.optString("id"), t.optString("name"), t.optString("league")});
-                }
-                return out;
-            } catch (Exception cacheFailed) {
-                // fall through to FotMob
-            }
-        }
-        return searchTeams(term);
-    }
-
-    /** Teams whose name matches {@code term}: {id, name, league} each. */
-    static List<String[]> searchTeams(String term) throws Exception {
-        String url = FOTMOB_API + "search/suggest?term=" + URLEncoder.encode(term, "UTF-8").replace("+", "%20");
-        JSONArray groups = new JSONArray(get(url, 1 << 20));
+        if (cache.isEmpty()) throw new java.io.IOException("no cache");
+        JSONArray found = new JSONArray(get(cache + "/cari?q=" + URLEncoder.encode(term, "UTF-8").replace("+", "%20"), 1 << 20));
         List<String[]> out = new ArrayList<>();
-        for (int g = 0; g < groups.length(); g++) {
-            JSONArray suggestions = groups.getJSONObject(g).optJSONArray("suggestions");
-            for (int i = 0; suggestions != null && i < suggestions.length(); i++) {
-                JSONObject s = suggestions.getJSONObject(i);
-                if (!"team".equals(s.optString("type"))) continue;
-                String id = s.optString("id");
-                boolean seen = false;
-                for (String[] t : out) seen |= t[0].equals(id);
-                if (!seen && id.matches("\\d+")) out.add(new String[]{id, s.optString("name"), s.optString("leagueName")});
-            }
+        for (int i = 0; i < found.length(); i++) {
+            JSONObject t = found.getJSONObject(i);
+            if (t.optString("id").matches("\\d+")) out.add(new String[]{t.optString("id"), t.optString("name"), t.optString("league")});
         }
         return out;
     }

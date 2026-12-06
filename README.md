@@ -5,7 +5,7 @@ Fork dari [CleanYourTV](https://github.com/Gathin23/cleanyourtv) karya Gathin, d
 - **Jadwal sholat** dengan hitung mundur, lokasi dipilih dari kode pos
 - **Pengingat adzan**: banner di atas aplikasi apa pun, bisa dengan suara adzan pilihanmu
 - **Kalender** dengan tanggal Hijriah
-- **Jadwal bola** tim favorit, lengkap dengan hasil akhir (dari FotMob)
+- **Jadwal bola** tim favorit, lengkap dengan hasil akhir
 - Kartu bergaya kaca buram, dan tiap kartu bisa disembunyikan dari Launcher settings
 
 **[Cara pasang (bahasa Indonesia)](PASANG.md)** · **[Unduh APK](../../releases/latest)**

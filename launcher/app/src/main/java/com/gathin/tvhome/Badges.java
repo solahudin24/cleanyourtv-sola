@@ -18,7 +18,7 @@ import java.security.MessageDigest;
 import java.util.concurrent.Executor;
 
 /**
- * Team badges for the football card (FotMob's small renditions), downloaded once into the launcher's
+ * Team badges for the football card (small renditions, through the cache), downloaded once into the launcher's
  * cache folder and kept in memory while Home runs. Only known sports-image hosts load.
  */
 final class Badges {
@@ -34,7 +34,7 @@ final class Badges {
      */
     static void show(ImageView view, String url, Executor io, Handler main, boolean placeholder) {
         if (url == null || url.isEmpty() || !url.startsWith("https://")
-                || !(url.startsWith("https://images.fotmob.com/") || url.contains("thesportsdb.com/")
+                || !(isCache(view, url) || url.contains("thesportsdb.com/")
                 || url.startsWith("https://a.espncdn.com/"))) {
             none(view, placeholder);
             return;
@@ -79,8 +79,14 @@ final class Badges {
         if (url.startsWith("https://a.espncdn.com/i/")) {
             return "https://a.espncdn.com/combiner/i?img=" + url.substring("https://a.espncdn.com".length()) + "&w=100&h=100";
         }
-        if (url.startsWith("https://images.fotmob.com/")) return url;   // already the small rendition
+        if (!url.contains("thesportsdb.com/")) return url;   // the cache's badges are small already
         return url.endsWith("/tiny") ? url : url + "/tiny";
+    }
+
+    /** A badge the sola-bola cache serves (already small). */
+    private static boolean isCache(ImageView view, String url) {
+        String cache = FootballSource.cacheUrl(view.getContext());
+        return !cache.isEmpty() && url.startsWith(cache + "/logo/");
     }
 
     private static Bitmap load(File dir, String url) {

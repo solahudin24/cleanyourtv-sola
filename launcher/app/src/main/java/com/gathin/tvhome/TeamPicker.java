@@ -13,8 +13,8 @@ import android.widget.Toast;
 import java.util.List;
 
 /**
- * Launcher settings → Tim favorit: type a club's name, pick it from FotMob's matches (name and league).
- * The FotMob id is what the fixtures are read by.
+ * Launcher settings → Tim favorit: type a club's name, pick it from the matches (name and league).
+ * The team id is what the fixtures are read by.
  */
 final class TeamPicker {
 

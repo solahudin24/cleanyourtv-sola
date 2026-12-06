@@ -489,7 +489,7 @@ final class HomeWidgets {
     private static final long CACHE_EVERY_MS = 3 * 3600_000L;
     private static final int RESULT_TRIES = 4;
     private static final String PREF_SETTLE_UNTIL = "football_settle_until";
-    /** A match FotMob still calls in play this long after kick-off is taken as over (stale data, TV was off). */
+    /** A match the source still calls in play this long after kick-off is taken as over (stale data, TV was off). */
     private static final Duration IN_PLAY_MAX = Duration.ofHours(4);
     private static final long RETRY_MS = 30 * 60_000L;
     private static final Duration LIVE = Duration.ofMinutes(115);
@@ -503,9 +503,9 @@ final class HomeWidgets {
         final String homeName, awayName, homeBadge, awayBadge;
         final String league;
         final String score;
-        /** FotMob's own status; false only for fixtures cached by an old version. */
+        /** The source's own status; false only for fixtures cached by an old version. */
         final boolean hasStatus, started, finished;
-        /** The minute FotMob shows while in play ("67'"), "HT" at half time, or "". */
+        /** The minute the source shows while in play ("67'"), "HT" at half time, or "". */
         final String liveText;
 
         Match(Instant start, boolean home, boolean noTime, String homeName, String awayName, String homeBadge,
@@ -596,7 +596,7 @@ final class HomeWidgets {
     private void updateFootball(Instant now) {
         String teamId = FootballSource.teamId(activity);
         ballKicker.setText("JADWAL " + FootballSource.teamName(activity).toUpperCase(ID));
-        Badges.show(ballTeamLogo, FootballSource.badge(teamId), io, main, false);
+        Badges.show(ballTeamLogo, FootballSource.badge(activity, teamId), io, main, false);
         List<Match> list = new ArrayList<>();
         for (Match m : cachedMatches()) {
             if (stillListed(m, now)) list.add(m);
@@ -669,7 +669,7 @@ final class HomeWidgets {
         long fetchedAt = ours ? prefs.getLong(PREF_FETCHED_AT, 0) : 0;
         long triedAt = prefs.getLong(PREF_TRIED_AT, 0);
         List<Match> cached = ours ? cachedMatches() : Collections.<Match>emptyList();
-        // Fixtures saved by an older version carry no FotMob status (and may hold a score from mid-match):
+        // Fixtures saved by an older version carry no status (and may hold a score from mid-match):
         // fetch them again once, at once, whatever their age.
         if (!cached.isEmpty()) {
             boolean anyStatus = false;
@@ -677,8 +677,8 @@ final class HomeWidgets {
             if (!anyStatus) fetchedAt = 0;
         }
         if (t - triedAt < RETRY_MS && triedAt > fetchedAt) return;   // the last attempt failed: wait a while
-        // Through the sola-bola cache a check is cheap (a few KB, no FotMob behind it): every CACHE_EVERY_MS.
-        // Reading FotMob directly: at 00.00 and 12.00 only.
+        // Through the sola-bola cache a check is cheap (a few KB): every CACHE_EVERY_MS. Without the cache
+        // (TheSportsDB only): at 00.00 and 12.00.
         boolean due = fetchedAt == 0 || (FootballSource.cacheUrl(activity).isEmpty()
                 ? fetchedAt < lastSlot(now) : t - fetchedAt >= CACHE_EVERY_MS);
         // A match that should be over by now with no result yet: once at its expected end, then a few more
@@ -1101,7 +1101,7 @@ final class HomeWidgets {
         return date.format(DateTimeFormatter.ofPattern("EEE, d MMM", ID));
     }
 
-    /** The FotMob team summary saved with the fixtures (position, points, form), or null. */
+    /** The team summary saved with the fixtures (position, points, form), or null. */
     private JSONObject teamSummary() {
         if (!cacheKey().equals(prefs.getString(PREF_MATCHES_KEY, ""))) return null;
         try {
