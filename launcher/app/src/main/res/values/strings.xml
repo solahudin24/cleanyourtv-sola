@@ -50,7 +50,7 @@
     <string name="home_settings_help">Select your original home to stop using CleanYourTV as Home, or CleanYourTV to switch back. The original launcher must be enabled and your TV must provide a home picker; use the restore script first if it was disabled.</string>
     <string name="launcher_settings">Launcher settings</string>
     <!-- The fork's name and release, shown at the top of Launcher settings: change it with each release. -->
-    <string name="sola_brand" translatable="false">CleanYourTV Sola v1.1.2</string>
+    <string name="sola_brand" translatable="false">CleanYourTV Sola v1.1.3</string>
     <string name="sola_credit" translatable="false">Berdasarkan CleanYourTV%1$s oleh Gathin · lisensi MIT</string>
     <string name="native_settings">Native settings</string>
     <string name="columns_label">Apps per row</string>
